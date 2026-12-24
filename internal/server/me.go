@@ -79,6 +79,8 @@ func decodeJSON(c *echo.Context, into any) error {
 		return newError(http.StatusBadRequest, api.InvalidRequest, err)
 	}
 	decoder := json.NewDecoder(c.Request().Body)
+	// Angka dibiarkan apa adanya supaya integer besar tidak kehilangan presisi.
+	decoder.UseNumber()
 	if err := decoder.Decode(into); err != nil {
 		return invalid(err)
 	}

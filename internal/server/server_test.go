@@ -379,8 +379,6 @@ func TestOtherEndpoints(t *testing.T) {
 		{"POST", "/v1/me/deletion"},
 		{"DELETE", "/v1/me/deletion"},
 		{"GET", "/v1/me/export"},
-		{"POST", "/v1/sync/push"},
-		{"GET", "/v1/sync/pull"},
 		{"GET", "/v1/assets"},
 		{"GET", "/v1/categories"},
 		{"GET", "/v1/transactions"},

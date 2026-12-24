@@ -15,13 +15,10 @@ func notImplemented() error {
 func (h *handler) RequestAccountDeletion(*echo.Context) error { return notImplemented() }
 func (h *handler) CancelAccountDeletion(*echo.Context) error  { return notImplemented() }
 func (h *handler) ExportData(*echo.Context) error             { return notImplemented() }
-func (h *handler) PushChanges(*echo.Context) error            { return notImplemented() }
 func (h *handler) ListAssets(*echo.Context) error             { return notImplemented() }
 func (h *handler) ListCategories(*echo.Context) error         { return notImplemented() }
 func (h *handler) ListRecurringGroups(*echo.Context) error    { return notImplemented() }
 func (h *handler) GetExchangeRates(*echo.Context) error       { return notImplemented() }
-
-func (h *handler) PullChanges(*echo.Context, api.PullChangesParams) error { return notImplemented() }
 
 func (h *handler) ListTransactions(*echo.Context, api.ListTransactionsParams) error {
 	return notImplemented()

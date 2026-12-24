@@ -15,6 +15,7 @@ import (
 	"github.com/Rizz404/ikuyo-finance-cloud/internal/api"
 	"github.com/Rizz404/ikuyo-finance-cloud/internal/auth"
 	"github.com/Rizz404/ikuyo-finance-cloud/internal/database"
+	"github.com/Rizz404/ikuyo-finance-cloud/internal/syncer"
 )
 
 const (
@@ -27,12 +28,13 @@ type handler struct {
 	db       *pgxpool.Pool
 	queries  *database.Queries
 	verifier *auth.Verifier
+	sync     *syncer.Service
 }
 
 var _ api.ServerInterface = (*handler)(nil)
 
 func New(db *pgxpool.Pool, verifier *auth.Verifier, logger *slog.Logger) http.Handler {
-	h := &handler{db: db, queries: database.New(db), verifier: verifier}
+	h := &handler{db: db, queries: database.New(db), verifier: verifier, sync: syncer.New(db)}
 
 	e := echo.New()
 	e.Logger = logger

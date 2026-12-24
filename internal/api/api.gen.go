@@ -598,10 +598,11 @@ type MutationResult struct {
 	Code       *MutationResultCode `json:"code,omitempty"`
 	MutationId openapi_types.UUID  `json:"mutation_id"`
 
-	// Revision Ada kalau status applied
+	// Revision Ada kalau status applied, kecuali untuk delete pada data yang tidak
+	// pernah ada.
 	Revision *int64 `json:"revision,omitempty"`
 
-	// Server Versi terbaru di server. data tidak disertakan kalau deleted bernilai true.
+	// Server Ada kalau status conflict atau already_exists
 	Server *Change              `json:"server,omitempty"`
 	Status MutationResultStatus `json:"status"`
 }

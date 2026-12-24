@@ -3,3 +3,38 @@
 //   sqlc v1.31.1
 
 package database
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type Asset struct {
+	UserID              uuid.UUID
+	ID                  string
+	Name                string
+	Kind                string
+	Currency            string
+	OpeningBalanceMinor int64
+	Icon                *string
+	Revision            int64
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	DeletedAt           pgtype.Timestamptz
+}
+
+type Category struct {
+	UserID    uuid.UUID
+	ID        string
+	ParentID  *string
+	Name      string
+	Kind      string
+	Icon      *string
+	Color     *string
+	Revision  int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt pgtype.Timestamptz
+}

@@ -9,7 +9,7 @@ Rancangan untuk direview, belum menjadi file migrasi.
 - **Nominal:** integer dalam satuan terkecil. Rp15.000 disimpan `15000`; $15,00 disimpan `1500`. Jumlah desimal mengikuti aplikasi: IDR, JPY, dan KRW memakai 0, lainnya 2.
 - **Batas nominal:** 10^15, supaya tetap aman dibaca JavaScript.
 - **Revisi:** `users.revision` naik satu untuk setiap perubahan yang diterima. Nilainya disalin ke baris yang berubah.
-- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dikosongkan.
+- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dan ikon dikosongkan. Nama aset dan kategori diganti `-` karena kolomnya tidak boleh kosong.
 - **Saldo:** tidak disimpan, selalu dihitung.
 
 ## SQL
@@ -209,7 +209,7 @@ Database tidak bisa menjaga semuanya sendiri:
 - Data baru tidak boleh menunjuk ke data yang sudah dihapus.
 - Aset atau kategori yang masih dipakai tidak bisa dihapus.
 - Kategori hanya boleh bertingkat satu, dan jenisnya harus sama dengan induknya.
-- Mata uang aset tidak bisa diubah setelah aset punya transaksi.
+- Mata uang aset tidak bisa diubah setelah aset punya transaksi, termasuk transaksi yang sudah dihapus.
 - Transfer ditolak sampai fiturnya dirilis.
 - Batas 50.000 menghitung transaksi yang tidak dihapus.
 

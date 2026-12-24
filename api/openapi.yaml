@@ -713,9 +713,13 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Ada kalau status applied
+          description: |
+            Ada kalau status applied, kecuali untuk delete pada data yang tidak
+            pernah ada.
         server:
-          $ref: '#/components/schemas/Change'
+          description: Ada kalau status conflict atau already_exists
+          allOf:
+            - $ref: '#/components/schemas/Change'
         code:
           type: string
           description: Ada kalau status rejected

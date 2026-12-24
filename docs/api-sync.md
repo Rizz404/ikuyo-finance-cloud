@@ -102,7 +102,7 @@ Server mengunci baris `users`, lalu memproses perubahan satu per satu dalam satu
 
 | Status | Arti | Tindakan client |
 |---|---|---|
-| `applied` | Diterima; `revision` baru disertakan | Simpan revisi, hapus dari antrean |
+| `applied` | Diterima; `revision` baru disertakan (kecuali aturan 6) | Simpan revisi kalau ada, hapus dari antrean |
 | `already_exists` | Data yang sama sudah ada | Pakai versi server, hapus dari antrean |
 | `conflict` | Server punya versi lebih baru | Tahan data ini, tampilkan pilihan |
 | `rejected` | Melanggar aturan; `code` disertakan | Tahan dan tampilkan alasannya |
@@ -115,11 +115,32 @@ Kode penolakan awal: `invalid_data`, `missing_reference`, `deleted_reference`, `
 2. `base_revision` sama dengan revisi server: periksa aturan, lalu terapkan.
 3. `base_revision` 0 tetapi ID sudah ada:
    - transaksi otomatis dari jadwal yang sama: `already_exists`, termasuk kalau sudah dihapus;
-   - isi sama: `already_exists`;
+   - isi sama (`created_at` tidak dibandingkan), atau `delete` pada data yang sudah dihapus: `already_exists`;
    - isi berbeda: `conflict`.
 4. Revisi berbeda: `conflict`.
+5. `base_revision` lebih dari 0 tetapi ID tidak ada: `rejected` dengan `invalid_data`. Baris tidak pernah dihapus permanen, jadi revisi itu tidak mungkin benar.
+6. `delete` untuk ID yang tidak ada: `applied` tanpa `revision`, karena tujuannya sudah tercapai.
 
-Hanya perubahan yang diterima dicatat di `applied_mutations`, selama 90 hari. Pengiriman ulang setelah itu akan menjadi konflik, bukan perubahan ganda.
+Hanya perubahan yang menaikkan revisi dicatat di `applied_mutations`, selama 90 hari. Pengiriman ulang setelah itu akan menjadi konflik, bukan perubahan ganda.
+
+### Penolakan
+
+Bentuk request yang rusak membalas `400 invalid_request` untuk seluruh request: bukan JSON, tidak ada `mutations`, jumlahnya 0 atau lebih dari 200, atau ada perubahan tanpa `mutation_id`, `entity`, `id`, `operation`, dan `base_revision` yang sah. Lebih dari 1 MB membalas `413 payload_too_large`.
+
+Kesalahan pada satu perubahan hanya menolak perubahan itu:
+
+| Kasus | `code` |
+|---|---|
+| `data` tidak sesuai skema, atau `delete` membawa `data` | `invalid_data` |
+| Entity belum didukung (saat ini semua selain `asset` dan `category`) | `not_supported` |
+| Induk kategori tidak ada | `missing_reference` |
+| Induk kategori sudah dihapus | `deleted_reference` |
+| Induk adalah dirinya sendiri, sudah menjadi anak, atau berbeda jenis | `invalid_data` |
+| Kategori yang punya anak diganti jenisnya atau diberi induk | `in_use` |
+| Menghapus aset atau kategori yang masih dipakai, termasuk kategori yang punya anak | `in_use` |
+| Mengganti mata uang aset yang pernah punya transaksi, termasuk yang sudah dihapus | `in_use` |
+
+Error database yang tidak terduga membatalkan seluruh request, jadi client mengirim ulang semuanya.
 
 ## Pull
 
