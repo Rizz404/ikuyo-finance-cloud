@@ -1,0 +1,222 @@
+# Kontrak API dan sync
+
+Dokumen ini menjelaskan perilaku sync. Bentuk request dan respons yang resmi ada di [`api/openapi.yaml`](../api/openapi.yaml).
+
+## Autentikasi
+
+Setiap request membawa `Authorization: Bearer <access token Supabase>`. Server memeriksa:
+
+- tanda tangan `ES256` dengan kunci publik dari endpoint JWKS Supabase;
+- `iss`, `aud`, dan `exp`;
+- `sub` sebagai ID pengguna. ID pengguna dari body atau query tidak pernah dipakai.
+
+Token dengan algoritma lain ditolak. Kunci publik disimpan sementara di memori, jadi server tidak menghubungi Supabase pada setiap request. Konsekuensinya, token yang sudah terbit tetap berlaku sampai kedaluwarsa walau pengguna sudah logout.
+
+Baris `users` dibuat otomatis pada request pertama.
+
+## Endpoint
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /healthz` | Cek server dan database, tanpa login |
+| `GET /v1/me` | Profil, mata uang utama, kuota, status penghapusan |
+| `PATCH /v1/me` | Ubah mata uang utama |
+| `POST /v1/me/deletion` | Minta hapus akun |
+| `DELETE /v1/me/deletion` | Batalkan penghapusan akun |
+| `GET /v1/me/export` | Unduh semua data sebagai JSON |
+| `POST /v1/sync/push` | Kirim perubahan dari aplikasi atau dashboard |
+| `GET /v1/sync/pull` | Ambil perubahan sejak revisi tertentu |
+| `GET /v1/assets` | Daftar aset beserta saldo |
+| `GET /v1/categories` | Daftar kategori |
+| `GET /v1/transactions` | Daftar transaksi dengan filter dan halaman |
+| `GET /v1/budgets` | Daftar anggaran beserta pemakaiannya |
+| `GET /v1/recurring-groups` | Daftar transaksi otomatis beserta itemnya |
+| `GET /v1/statistics` | Ringkasan per periode dan kategori |
+| `GET /v1/exchange-rates` | Kurs terakhir yang disimpan server |
+
+Endpoint baca di luar sync dipakai dashboard. Aplikasi menghitung dari ObjectBox supaya tetap berfungsi offline.
+
+## Push
+
+```http
+POST /v1/sync/push
+```
+
+```json
+{
+  "mutations": [
+    {
+      "mutation_id": "0b0c2f0e-6a0e-4b57-9a3e-6c1f6f1f7f10",
+      "entity": "transaction",
+      "id": "01KD8V4T9M3C6X2R7YQZ5W1ABE",
+      "operation": "upsert",
+      "base_revision": 41,
+      "data": {
+        "kind": "expense",
+        "asset_id": "01KD8V1N5S7H2J4K6M8P0Q3RTV",
+        "amount_minor": 15000,
+        "to_asset_id": null,
+        "to_amount_minor": null,
+        "category_id": null,
+        "is_adjustment": false,
+        "occurred_at": "2026-12-24T00:30:00+07:00",
+        "occurred_on": "2026-12-24",
+        "description": "Kopi",
+        "recurring_item_id": null,
+        "scheduled_for": null,
+        "created_at": "2026-12-24T00:31:10+07:00"
+      }
+    }
+  ]
+}
+```
+
+- `base_revision` adalah revisi terakhir yang dikenal client. Data baru memakai `0`.
+- `upsert` mengirim isi lengkap, bukan hanya kolom yang berubah. `delete` tidak membawa `data`.
+- Satu request memuat maksimal 200 perubahan dan 1 MB.
+- Urutan kirim: aset, kategori induk, kategori anak, grup otomatis, item otomatis, transaksi, anggaran. Penghapusan memakai urutan sebaliknya.
+
+Server mengunci baris `users`, lalu memproses perubahan satu per satu dalam satu transaksi database. Kunci ini memastikan revisi tersimpan berurutan, sehingga `pull` tidak melewatkan data. Perubahan yang gagal tidak membatalkan perubahan lain.
+
+### Hasil
+
+```json
+{
+  "results": [
+    {
+      "mutation_id": "0b0c2f0e-6a0e-4b57-9a3e-6c1f6f1f7f10",
+      "status": "conflict",
+      "server": {
+        "entity": "transaction",
+        "id": "01KD8V4T9M3C6X2R7YQZ5W1ABE",
+        "revision": 57,
+        "deleted": false,
+        "data": {}
+      }
+    }
+  ]
+}
+```
+
+`data` pada contoh ini dikosongkan supaya ringkas; respons asli berisi data lengkap.
+
+| Status | Arti | Tindakan client |
+|---|---|---|
+| `applied` | Diterima; `revision` baru disertakan | Simpan revisi, hapus dari antrean |
+| `already_exists` | Data yang sama sudah ada | Pakai versi server, hapus dari antrean |
+| `conflict` | Server punya versi lebih baru | Tahan data ini, tampilkan pilihan |
+| `rejected` | Melanggar aturan; `code` disertakan | Tahan dan tampilkan alasannya |
+
+Kode penolakan awal: `invalid_data`, `missing_reference`, `deleted_reference`, `in_use`, `quota_exceeded`, `not_supported`, dan `mutation_reused`.
+
+### Aturan pemrosesan
+
+1. `mutation_id` sudah tercatat dan isinya sama: balas `applied` dengan revisi sebelumnya. Kalau isinya berbeda: `mutation_reused`.
+2. `base_revision` sama dengan revisi server: periksa aturan, lalu terapkan.
+3. `base_revision` 0 tetapi ID sudah ada:
+   - transaksi otomatis dari jadwal yang sama: `already_exists`, termasuk kalau sudah dihapus;
+   - isi sama: `already_exists`;
+   - isi berbeda: `conflict`.
+4. Revisi berbeda: `conflict`.
+
+Hanya perubahan yang diterima dicatat di `applied_mutations`, selama 90 hari. Pengiriman ulang setelah itu akan menjadi konflik, bukan perubahan ganda.
+
+## Pull
+
+```http
+GET /v1/sync/pull?after=41&limit=500
+```
+
+```json
+{
+  "changes": [
+    {
+      "entity": "category",
+      "id": "01KD8V2B4D6F8H0J2K4M6N8P0Q",
+      "revision": 42,
+      "deleted": true
+    }
+  ],
+  "next_after": 42,
+  "has_more": false
+}
+```
+
+- Hasil diurutkan berdasarkan revisi, dan tiap data hanya muncul dalam versi terbarunya.
+- Data bisa menunjuk ke data yang baru muncul di halaman berikutnya. Client mengumpulkan semua halaman, lalu menerapkannya dalam satu transaksi lokal sesuai urutan relasi.
+- Posisi `after` disimpan dalam transaksi lokal yang sama. Kalau aplikasi berhenti di tengah, `pull` cukup diulang.
+- Data yang masih punya perubahan lokal belum terkirim tidak ditimpa. Kalau revisinya berbeda, data itu ditandai konflik.
+
+## Alur di aplikasi
+
+1. Setiap perubahan data dan antreannya ditulis dalam satu transaksi ObjectBox.
+2. Beberapa perubahan pada data yang sama digabung, kecuali yang sedang dikirim.
+3. Saat sync: `pull`, `push`, lalu `pull` lagi kalau ada yang diterima.
+4. Hanya satu sync yang berjalan pada satu waktu.
+5. Kegagalan jaringan dicoba lagi dengan jeda yang makin panjang. `mutation_id` tidak diganti.
+
+## Konflik
+
+Pengguna melihat kedua versi, lalu memilih:
+
+- **Pakai versi perangkat ini:** kirim ulang dengan `mutation_id` baru dan `base_revision` dari server.
+- **Pakai versi cloud:** simpan versi server dan buang perubahan lokal.
+
+Kalau salah satu versi sudah dihapus, pilihannya menjadi "tetap hapus" atau "pulihkan". Perubahan lain yang bergantung pada data konflik ikut menunggu; sisanya tetap berjalan.
+
+Dashboard memakai aturan yang sama, tetapi konflik langsung ditampilkan di formulir.
+
+## Transaksi otomatis
+
+- ID transaksi dibuat dari hash ID item dan jadwal lokal, misalnya `2026-12-24T08:00`. Dua perangkat menghasilkan ID yang sama walau zona waktunya berbeda.
+- `effective_from` diperbarui saat grup dibuat, jadwalnya diubah, atau jeda berakhir.
+- Perangkat memeriksa jadwal mulai dari waktu paling akhir antara `effective_from`, tanggal mulai, dan 7 hari ke belakang.
+- Kalau sedang online, perangkat melakukan `pull` sebelum menjalankan jadwal.
+- Kalau template diubah sementara perangkat lain offline, transaksi yang lebih dulu sampai ke server yang dipakai.
+
+## Login pertama
+
+Data tanpa akun dan data tiap akun disimpan di database ObjectBox yang berbeda.
+
+| Lokal | Cloud | Tindakan |
+|---|---|---|
+| Kosong atau hanya bawaan | Berisi | Pakai cloud |
+| Berisi | Kosong | Unggah data lokal |
+| Berisi | Berisi | Backup lokal, lalu tanya: gabungkan atau pakai cloud |
+
+Saat menggabungkan:
+
+- Data dengan ID yang sama mengikuti aturan konflik.
+- Kategori dengan jenis, nama, dan induk yang sama disatukan. Ini perlu karena kategori bawaan di instalasi lama memakai ID acak.
+- Aset bernama sama **tidak** disatukan otomatis karena saldonya bisa berbeda. Pengguna yang memutuskan.
+- Transaksi yang mirip tidak dihapus otomatis.
+
+Logout menyembunyikan database akun, bukan menghapusnya. Kalau masih ada perubahan yang belum terkirim, pengguna diperingatkan.
+
+## Hapus akun
+
+Selama masa tunggu 7 hari, data hanya bisa dibaca. `push` dan `PATCH /v1/me` membalas `403 account_pending_deletion`. Pengguna bisa membatalkannya.
+
+Setelah masa tunggu berakhir, urutannya:
+
+1. Tandai penghapusan sudah dimulai, sehingga tidak bisa dibatalkan lagi.
+2. Hapus akun Supabase supaya sesi tidak bisa diperpanjang.
+3. Tunggu sampai token terakhir pasti kedaluwarsa. Akun tetap terkunci selama itu.
+4. Hapus data dan baris `users`.
+
+Kalau baris `users` dihapus lebih awal, token lama yang masih berlaku akan membuat akun kosong baru.
+
+## Format error
+
+Error untuk seluruh request memakai `application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Terlalu banyak permintaan",
+  "status": 429,
+  "code": "rate_limited"
+}
+```
+
+Client menerjemahkan `code`; pesan dari server tidak ditampilkan langsung. Log tidak boleh memuat token, nominal, deskripsi, atau isi request.

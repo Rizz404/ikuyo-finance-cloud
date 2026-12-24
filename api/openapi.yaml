@@ -1,0 +1,887 @@
+openapi: 3.0.3
+info:
+  title: Ikuyo Finance Cloud API
+  version: 0.1.0
+  description: |
+    API sinkronisasi dan dashboard Ikuyo Finance.
+
+    Semua nominal berupa integer dalam satuan terkecil mata uangnya.
+    IDR, JPY, dan KRW memakai 0 desimal; mata uang lain memakai 2.
+  license:
+    name: AGPL-3.0
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+servers:
+  - url: http://localhost:8080
+    description: Pengembangan lokal
+security:
+  - supabase: []
+tags:
+  - name: system
+    description: Status server
+  - name: account
+    description: Profil dan akun
+  - name: sync
+    description: Satu-satunya jalur untuk mengubah data keuangan
+  - name: finance
+    description: Endpoint baca untuk dashboard
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Cek server dan database
+      security: []
+      responses:
+        '200':
+          description: Server dan database siap
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+        '503': { $ref: '#/components/responses/Problem' }
+        4XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/me:
+    get:
+      tags: [account]
+      operationId: getMe
+      summary: Ambil profil, kuota, dan status akun
+      responses:
+        '200': { $ref: '#/components/responses/Me' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [account]
+      operationId: updateMe
+      summary: Ubah mata uang utama
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [main_currency]
+              properties:
+                main_currency: { $ref: '#/components/schemas/CurrencyCode' }
+      responses:
+        '200': { $ref: '#/components/responses/Me' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/me/deletion:
+    post:
+      tags: [account]
+      operationId: requestAccountDeletion
+      summary: Minta hapus akun
+      description: Aman diulang. Permintaan ulang tidak memperpanjang masa tunggu 7 hari.
+      responses:
+        '202': { $ref: '#/components/responses/Me' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [account]
+      operationId: cancelAccountDeletion
+      summary: Batalkan penghapusan akun
+      responses:
+        '200': { $ref: '#/components/responses/Me' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/me/export:
+    get:
+      tags: [account]
+      operationId: exportData
+      summary: Unduh semua data yang belum dihapus
+      responses:
+        '200':
+          description: Data lengkap pengguna
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataExport' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/sync/push:
+    post:
+      tags: [sync]
+      operationId: pushChanges
+      summary: Kirim perubahan
+      description: |
+        Perubahan diproses berurutan. Perubahan yang gagal tidak membatalkan
+        yang lain. Isi request maksimal 1 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mutations]
+              properties:
+                mutations:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { $ref: '#/components/schemas/Mutation' }
+      responses:
+        '200':
+          description: Hasil tiap perubahan, dengan urutan yang sama seperti request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    maxItems: 200
+                    items: { $ref: '#/components/schemas/MutationResult' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/sync/pull:
+    get:
+      tags: [sync]
+      operationId: pullChanges
+      summary: Ambil perubahan setelah revisi tertentu
+      parameters:
+        - name: after
+          in: query
+          description: Revisi terakhir yang sudah disimpan client
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+      responses:
+        '200':
+          description: Perubahan berurutan berdasarkan revisi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes, next_after, has_more]
+                properties:
+                  changes:
+                    type: array
+                    items: { $ref: '#/components/schemas/Change' }
+                  next_after: { $ref: '#/components/schemas/Revision' }
+                  has_more: { type: boolean }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/assets:
+    get:
+      tags: [finance]
+      operationId: listAssets
+      summary: Daftar aset beserta saldo
+      responses:
+        '200':
+          description: Semua aset yang belum dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Asset' }
+                  total: { $ref: '#/components/schemas/ConvertedAmount' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/categories:
+    get:
+      tags: [finance]
+      operationId: listCategories
+      summary: Daftar kategori
+      responses:
+        '200':
+          description: Semua kategori yang belum dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/transactions:
+    get:
+      tags: [finance]
+      operationId: listTransactions
+      summary: Daftar transaksi
+      description: Diurutkan dari tanggal terbaru.
+      parameters:
+        - { $ref: '#/components/parameters/OptionalFrom' }
+        - { $ref: '#/components/parameters/OptionalTo' }
+        - name: asset_id
+          in: query
+          description: Mencakup aset asal dan tujuan transfer
+          schema: { $ref: '#/components/schemas/EntityId' }
+        - name: category_id
+          in: query
+          schema: { $ref: '#/components/schemas/EntityId' }
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/TransactionKind' }
+        - name: q
+          in: query
+          description: Cari di deskripsi
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: cursor
+          in: query
+          description: Nilai next_cursor dari halaman sebelumnya; jangan diuraikan client
+          schema: { type: string, maxLength: 200 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Satu halaman transaksi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Transaction' }
+                  next_cursor:
+                    type: string
+                    nullable: true
+                    description: Null kalau ini halaman terakhir
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/budgets:
+    get:
+      tags: [finance]
+      operationId: listBudgets
+      summary: Daftar anggaran beserta pemakaiannya
+      parameters:
+        - name: on
+          in: query
+          required: true
+          description: Tanggal lokal pengguna, untuk menentukan periode berjalan
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Semua anggaran yang belum dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Budget' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/recurring-groups:
+    get:
+      tags: [finance]
+      operationId: listRecurringGroups
+      summary: Daftar transaksi otomatis beserta itemnya
+      responses:
+        '200':
+          description: Semua grup yang belum dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecurringGroup' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/statistics:
+    get:
+      tags: [finance]
+      operationId: getStatistics
+      summary: Ringkasan pemasukan dan pengeluaran
+      description: |
+        Nominal dikonversi ke mata uang utama. Transfer dan penyesuaian saldo
+        tidak dihitung.
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+      responses:
+        '200':
+          description: Ringkasan periode
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statistics' }
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+  /v1/exchange-rates:
+    get:
+      tags: [finance]
+      operationId: getExchangeRates
+      summary: Kurs terakhir yang disimpan server
+      responses:
+        '200':
+          description: Kurs terhadap USD
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [base, fetched_at, rates]
+                properties:
+                  base: { type: string, enum: [USD] }
+                  fetched_at: { type: string, format: date-time }
+                  rates:
+                    type: array
+                    items:
+                      type: object
+                      required: [currency, units_per_base]
+                      properties:
+                        currency: { $ref: '#/components/schemas/CurrencyCode' }
+                        units_per_base:
+                          type: string
+                          pattern: '^[0-9]+(\.[0-9]+)?$'
+                          description: Desimal sebagai teks supaya presisinya terjaga
+                          example: '16800.5'
+        4XX: { $ref: '#/components/responses/Problem' }
+        5XX: { $ref: '#/components/responses/Problem' }
+
+components:
+  securitySchemes:
+    supabase:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token dari Supabase Auth
+
+  parameters:
+    From:
+      name: from
+      in: query
+      required: true
+      description: Tanggal awal, termasuk tanggal ini
+      schema: { type: string, format: date }
+    To:
+      name: to
+      in: query
+      required: true
+      description: Tanggal akhir, termasuk tanggal ini
+      schema: { type: string, format: date }
+    OptionalFrom:
+      name: from
+      in: query
+      description: Tanggal awal, termasuk tanggal ini
+      schema: { type: string, format: date }
+    OptionalTo:
+      name: to
+      in: query
+      description: Tanggal akhir, termasuk tanggal ini
+      schema: { type: string, format: date }
+
+  responses:
+    Me:
+      description: Profil akun terbaru
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Me' }
+    Problem:
+      description: Request gagal
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    EntityId:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+      example: 01KD8V4T9M3C6X2R7YQZ5W1ABE
+    Revision:
+      type: integer
+      format: int64
+      minimum: 0
+    CurrencyCode:
+      type: string
+      enum: [USD, IDR, EUR, GBP, JPY, SGD, MYR, AUD, CNY, KRW]
+    PositiveAmount:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 1000000000000000
+    LocalDateTime:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$'
+      description: Waktu lokal tanpa zona waktu
+      example: 2026-12-24T08:00
+    EntryKind:
+      type: string
+      enum: [income, expense]
+    TransactionKind:
+      type: string
+      enum: [income, expense, transfer]
+    EntityType:
+      type: string
+      enum: [asset, category, recurring_group, recurring_item, transaction, budget]
+    Operation:
+      type: string
+      enum: [upsert, delete]
+
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, default: about:blank }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: Kode stabil untuk diterjemahkan client
+          enum:
+            - invalid_request
+            - unauthenticated
+            - account_pending_deletion
+            - not_found
+            - payload_too_large
+            - rate_limited
+            - internal_error
+            - unavailable
+            - not_implemented
+
+    Me:
+      type: object
+      required: [id, main_currency, revision, transaction_count, transaction_limit, deletion_scheduled_at]
+      properties:
+        id: { type: string, format: uuid }
+        main_currency: { $ref: '#/components/schemas/CurrencyCode' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        transaction_count: { type: integer, minimum: 0 }
+        transaction_limit: { type: integer, minimum: 0 }
+        deletion_scheduled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Waktu data dihapus permanen; null kalau tidak diminta
+
+    AssetData:
+      type: object
+      additionalProperties: false
+      required: [name, kind, currency, opening_balance_minor, icon, created_at]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { type: string, enum: [cash, bank, e_wallet, stock, crypto] }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        opening_balance_minor:
+          type: integer
+          format: int64
+          minimum: -1000000000000000
+          maximum: 1000000000000000
+        icon: { type: string, nullable: true, maxLength: 200 }
+        created_at: { type: string, format: date-time }
+
+    CategoryData:
+      type: object
+      additionalProperties: false
+      required: [parent_id, name, kind, icon, color, created_at]
+      properties:
+        parent_id: { type: string, nullable: true, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/EntryKind' }
+        icon: { type: string, nullable: true, maxLength: 200 }
+        color: { type: string, nullable: true, pattern: '^#[0-9A-Fa-f]{6}$' }
+        created_at: { type: string, format: date-time }
+
+    RecurringGroupData:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - description
+        - is_active
+        - is_paused
+        - pause_start_at
+        - pause_end_at
+        - frequency
+        - schedule_time
+        - day_of_week
+        - day_of_month
+        - month_of_year
+        - interval_days
+        - active_days_mask
+        - start_on
+        - end_on
+        - effective_from
+        - created_at
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true, maxLength: 500 }
+        is_active: { type: boolean }
+        is_paused: { type: boolean }
+        pause_start_at: { type: string, format: date-time, nullable: true }
+        pause_end_at: { type: string, format: date-time, nullable: true }
+        frequency: { type: string, enum: [daily, every_n_days, weekly, monthly, yearly] }
+        schedule_time:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+          example: '08:00'
+        day_of_week: { type: integer, nullable: true, minimum: 1, maximum: 7, description: 1 = Senin }
+        day_of_month: { type: integer, nullable: true, minimum: 1, maximum: 31 }
+        month_of_year: { type: integer, nullable: true, minimum: 1, maximum: 12 }
+        interval_days: { type: integer, minimum: 1, maximum: 365 }
+        active_days_mask:
+          type: integer
+          minimum: 0
+          maximum: 127
+          description: Bit 0 = Senin sampai bit 6 = Minggu; 0 berarti setiap hari
+        start_on: { type: string, format: date }
+        end_on: { type: string, format: date, nullable: true }
+        effective_from: { $ref: '#/components/schemas/LocalDateTime' }
+        created_at: { type: string, format: date-time }
+
+    RecurringItemData:
+      type: object
+      additionalProperties: false
+      required: [group_id, asset_id, category_id, kind, amount_minor, description, is_active, sort_order, created_at]
+      properties:
+        group_id: { $ref: '#/components/schemas/EntityId' }
+        asset_id: { $ref: '#/components/schemas/EntityId' }
+        category_id: { type: string, nullable: true, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        kind: { $ref: '#/components/schemas/EntryKind' }
+        amount_minor: { $ref: '#/components/schemas/PositiveAmount' }
+        description: { type: string, nullable: true, maxLength: 500 }
+        is_active: { type: boolean }
+        sort_order: { type: integer, format: int32, minimum: 0 }
+        created_at: { type: string, format: date-time }
+
+    TransactionData:
+      type: object
+      additionalProperties: false
+      description: |
+        Transfer wajib mengisi to_asset_id dan to_amount_minor, tanpa kategori.
+        Sampai fiturnya dirilis, transfer ditolak dengan not_supported.
+        recurring_item_id dan scheduled_for harus sama-sama diisi atau null.
+      required:
+        - kind
+        - asset_id
+        - amount_minor
+        - to_asset_id
+        - to_amount_minor
+        - category_id
+        - is_adjustment
+        - occurred_at
+        - occurred_on
+        - description
+        - recurring_item_id
+        - scheduled_for
+        - created_at
+      properties:
+        kind: { $ref: '#/components/schemas/TransactionKind' }
+        asset_id: { $ref: '#/components/schemas/EntityId' }
+        amount_minor: { $ref: '#/components/schemas/PositiveAmount' }
+        to_asset_id: { type: string, nullable: true, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        to_amount_minor:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 1
+          maximum: 1000000000000000
+        category_id: { type: string, nullable: true, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        is_adjustment:
+          type: boolean
+          description: Koreksi saldo; memengaruhi saldo, tidak masuk statistik
+        occurred_at: { type: string, format: date-time }
+        occurred_on:
+          type: string
+          format: date
+          description: Tanggal kalender di tempat transaksi dicatat
+        description: { type: string, nullable: true, maxLength: 500 }
+        recurring_item_id: { type: string, nullable: true, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        scheduled_for:
+          type: string
+          nullable: true
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$'
+          description: Jadwal dalam waktu lokal tanpa zona waktu
+        created_at: { type: string, format: date-time }
+
+    BudgetData:
+      type: object
+      additionalProperties: false
+      description: Periode custom wajib mengisi start_on dan end_on.
+      required: [category_id, currency, amount_minor, period, start_on, end_on, created_at]
+      properties:
+        category_id: { $ref: '#/components/schemas/EntityId' }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        amount_minor: { $ref: '#/components/schemas/PositiveAmount' }
+        period: { type: string, enum: [monthly, weekly, yearly, custom] }
+        start_on: { type: string, format: date, nullable: true }
+        end_on: { type: string, format: date, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    MutationBase:
+      type: object
+      required: [mutation_id, entity, id, operation, base_revision]
+      properties:
+        mutation_id: { type: string, format: uuid }
+        entity: { $ref: '#/components/schemas/EntityType' }
+        id: { $ref: '#/components/schemas/EntityId' }
+        operation: { $ref: '#/components/schemas/Operation' }
+        base_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Revisi terakhir yang dikenal client; 0 untuk data baru
+    Mutation:
+      description: data wajib untuk upsert dan tidak boleh ada untuk delete.
+      oneOf:
+        - $ref: '#/components/schemas/AssetMutation'
+        - $ref: '#/components/schemas/CategoryMutation'
+        - $ref: '#/components/schemas/RecurringGroupMutation'
+        - $ref: '#/components/schemas/RecurringItemMutation'
+        - $ref: '#/components/schemas/TransactionMutation'
+        - $ref: '#/components/schemas/BudgetMutation'
+      discriminator:
+        propertyName: entity
+        mapping:
+          asset: '#/components/schemas/AssetMutation'
+          category: '#/components/schemas/CategoryMutation'
+          recurring_group: '#/components/schemas/RecurringGroupMutation'
+          recurring_item: '#/components/schemas/RecurringItemMutation'
+          transaction: '#/components/schemas/TransactionMutation'
+          budget: '#/components/schemas/BudgetMutation'
+    AssetMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/AssetData' }
+    CategoryMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/CategoryData' }
+    RecurringGroupMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/RecurringGroupData' }
+    RecurringItemMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/RecurringItemData' }
+    TransactionMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/TransactionData' }
+    BudgetMutation:
+      allOf:
+        - $ref: '#/components/schemas/MutationBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/BudgetData' }
+
+    MutationResult:
+      type: object
+      required: [mutation_id, status]
+      properties:
+        mutation_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [applied, already_exists, conflict, rejected]
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Ada kalau status applied
+        server:
+          $ref: '#/components/schemas/Change'
+        code:
+          type: string
+          description: Ada kalau status rejected
+          enum:
+            - invalid_data
+            - missing_reference
+            - deleted_reference
+            - in_use
+            - quota_exceeded
+            - not_supported
+            - mutation_reused
+
+    ChangeBase:
+      type: object
+      required: [entity, id, revision, deleted]
+      properties:
+        entity: { $ref: '#/components/schemas/EntityType' }
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        deleted: { type: boolean }
+    Change:
+      description: Versi terbaru di server. data tidak disertakan kalau deleted bernilai true.
+      oneOf:
+        - $ref: '#/components/schemas/AssetChange'
+        - $ref: '#/components/schemas/CategoryChange'
+        - $ref: '#/components/schemas/RecurringGroupChange'
+        - $ref: '#/components/schemas/RecurringItemChange'
+        - $ref: '#/components/schemas/TransactionChange'
+        - $ref: '#/components/schemas/BudgetChange'
+      discriminator:
+        propertyName: entity
+        mapping:
+          asset: '#/components/schemas/AssetChange'
+          category: '#/components/schemas/CategoryChange'
+          recurring_group: '#/components/schemas/RecurringGroupChange'
+          recurring_item: '#/components/schemas/RecurringItemChange'
+          transaction: '#/components/schemas/TransactionChange'
+          budget: '#/components/schemas/BudgetChange'
+    AssetChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/AssetData' }
+    CategoryChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/CategoryData' }
+    RecurringGroupChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/RecurringGroupData' }
+    RecurringItemChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/RecurringItemData' }
+    TransactionChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/TransactionData' }
+    BudgetChange:
+      allOf:
+        - $ref: '#/components/schemas/ChangeBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/BudgetData' }
+
+    ConvertedAmount:
+      type: object
+      required: [currency, amount_minor, is_estimate]
+      properties:
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        amount_minor: { type: integer, format: int64 }
+        is_estimate:
+          type: boolean
+          description: True kalau ada nominal yang dikonversi memakai kurs
+
+    Asset:
+      type: object
+      required: [id, revision, balance_minor, data]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        balance_minor:
+          type: integer
+          format: int64
+          description: Dihitung server, dalam mata uang aset
+        data: { $ref: '#/components/schemas/AssetData' }
+    Category:
+      type: object
+      required: [id, revision, data]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        data: { $ref: '#/components/schemas/CategoryData' }
+    Transaction:
+      type: object
+      required: [id, revision, data]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        data: { $ref: '#/components/schemas/TransactionData' }
+    Budget:
+      type: object
+      required: [id, revision, period_start, period_end, spent, data]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date, description: Termasuk tanggal ini }
+        spent: { $ref: '#/components/schemas/ConvertedAmount' }
+        data: { $ref: '#/components/schemas/BudgetData' }
+    RecurringItem:
+      type: object
+      required: [id, revision, data]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        data: { $ref: '#/components/schemas/RecurringItemData' }
+    RecurringGroup:
+      type: object
+      required: [id, revision, data, items]
+      properties:
+        id: { $ref: '#/components/schemas/EntityId' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        data: { $ref: '#/components/schemas/RecurringGroupData' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RecurringItem' }
+
+    Statistics:
+      type: object
+      required: [income, expense, categories]
+      properties:
+        income: { $ref: '#/components/schemas/ConvertedAmount' }
+        expense: { $ref: '#/components/schemas/ConvertedAmount' }
+        categories:
+          type: array
+          items:
+            type: object
+            required: [category_id, kind, transaction_count, total]
+            properties:
+              category_id:
+                type: string
+                nullable: true
+                pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+                description: Null untuk transaksi tanpa kategori
+              kind: { $ref: '#/components/schemas/EntryKind' }
+              transaction_count: { type: integer, minimum: 1 }
+              total: { $ref: '#/components/schemas/ConvertedAmount' }
+
+    DataExport:
+      type: object
+      required: [format_version, exported_at, main_currency, changes]
+      properties:
+        format_version: { type: integer, enum: [1] }
+        exported_at: { type: string, format: date-time }
+        main_currency: { $ref: '#/components/schemas/CurrencyCode' }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/Change' }
