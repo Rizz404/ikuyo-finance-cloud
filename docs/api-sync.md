@@ -133,7 +133,13 @@ Kesalahan pada satu perubahan hanya menolak perubahan itu:
 | Kasus | `code` |
 |---|---|
 | `data` tidak sesuai skema, atau `delete` membawa `data` | `invalid_data` |
-| Entity belum didukung (saat ini `transaction` dan `budget`) | `not_supported` |
+| Entity belum didukung (saat ini `budget`), atau transaksi berjenis `transfer` | `not_supported` |
+| Transaksi: `to_asset_id` atau `to_amount_minor` terisi, atau hanya salah satu dari `recurring_item_id` dan `scheduled_for` | `invalid_data` |
+| Transaksi otomatis dengan ID yang tidak sesuai rumus, atau `recurring_item_id` atau `scheduled_for` diubah | `invalid_data` |
+| Transaksi menunjuk aset, kategori, atau item yang tidak ada | `missing_reference` |
+| Transaksi menunjuk aset atau kategori yang sudah dihapus | `deleted_reference` |
+| Jenis transaksi berbeda dengan jenis kategorinya | `invalid_data` |
+| Transaksi baru atau yang dipulihkan saat kuota penuh | `quota_exceeded` |
 | Tanggal atau jam tidak nyata, atau `end_on` sebelum `start_on` | `invalid_data` |
 | Menghapus grup otomatis yang masih punya item | `in_use` |
 | Item menunjuk grup, aset, atau kategori yang tidak ada | `missing_reference` |
@@ -237,11 +243,55 @@ Dashboard memakai aturan yang sama, tetapi konflik langsung ditampilkan di formu
 
 ## Transaksi otomatis
 
-- ID transaksi dibuat dari hash ID item dan jadwal lokal, misalnya `2026-12-24T08:00`. Dua perangkat menghasilkan ID yang sama walau zona waktunya berbeda.
+- ID transaksi dibuat dari hash ID item dan jadwal lokal, misalnya `2026-12-24T08:00`. Dua perangkat menghasilkan ID yang sama walau zona waktunya berbeda. Server menolak ID yang tidak sesuai dengan `invalid_data`; rumusnya di bawah.
+- `recurring_item_id` dan `scheduled_for` tidak bisa diubah setelah transaksi dibuat (`invalid_data`).
+- Jadwal yang sama yang dikirim dengan `base_revision` 0 dibalas `already_exists`, walau isinya berbeda atau transaksinya sudah dihapus.
+- Item otomatis boleh dihapus walau sudah menghasilkan transaksi. Transaksi dari perangkat offline tetap diterima walau item asalnya sudah dihapus, selama aset dan kategorinya masih ada.
 - `effective_from` diperbarui saat grup dibuat, jadwalnya diubah, atau jeda berakhir.
 - Perangkat memeriksa jadwal mulai dari waktu paling akhir antara `effective_from`, tanggal mulai, dan 7 hari ke belakang.
 - Kalau sedang online, perangkat melakukan `pull` sebelum menjalankan jadwal.
 - Kalau template diubah sementara perangkat lain offline, transaksi yang lebih dulu sampai ke server yang dipakai.
+
+### Rumus ID transaksi otomatis
+
+1. Susun teks `ikuyo-recurring-v1:<recurring_item_id>:<scheduled_for>`. ID item ditulis dengan huruf besar, dan jadwal persis seperti di `data`: `YYYY-MM-DDTHH:MM`, tanpa detik dan zona waktu.
+2. Hitung SHA-256 dari byte UTF-8 teks itu.
+3. Ambil 16 byte pertama sebagai satu bilangan 128 bit, byte pertama paling berbobot.
+4. Tulis sebagai 26 karakter Crockford base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 5 bit per karakter, dengan nol di depan. Bentuknya sama dengan ULID, dan karakter pertamanya selalu `0` sampai `7`.
+
+| `recurring_item_id` | `scheduled_for` | ID transaksi |
+|---|---|---|
+| `01KD8V4T9M3C6X2R7YQZ5W1ABE` | `2026-12-24T08:00` | `5VM98JDD6MA1J2V5YHM9VS10K7` |
+| `01KD8V4T9M3C6X2R7YQZ5W1ABE` | `2026-12-25T08:00` | `5EZT2M8XFHDE6B96NAMTDGJ9HV` |
+| `01KD8V1N5S7H2J4K6M8P0Q3RTV` | `2026-12-24T08:00` | `40XYBW534G9PMXA449XQ60GPHE` |
+| `00000000000000000000000000` | `2028-02-29T23:59` | `4PD8FY9C6Q0SD8X3PG9ZR3CRDZ` |
+
+Contoh di Dart, dengan paket `crypto`:
+
+```dart
+String recurringTransactionId(String itemId, String scheduledFor) {
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  final digest = sha256
+      .convert(utf8.encode('ikuyo-recurring-v1:$itemId:$scheduledFor'))
+      .bytes;
+  var value = BigInt.zero;
+  for (final byte in digest.take(16)) {
+    value = (value << 8) | BigInt.from(byte);
+  }
+  final chars = List.filled(26, '0');
+  for (var i = 25; i >= 0; i--) {
+    chars[i] = alphabet[(value & BigInt.from(31)).toInt()];
+    value >>= 5;
+  }
+  return chars.join();
+}
+```
+
+`int` di Dart web hanya 53 bit, jadi contoh ini memakai `BigInt`.
+
+## Kuota
+
+Satu akun memuat maksimal 50.000 transaksi yang belum dihapus. Saat penuh, hanya transaksi baru dan transaksi yang dipulihkan yang ditolak dengan `quota_exceeded`; mengubah dan menghapus tetap boleh. Penghapusan dalam satu `push` langsung membuka tempat untuk perubahan setelahnya.
 
 ## Login pertama
 

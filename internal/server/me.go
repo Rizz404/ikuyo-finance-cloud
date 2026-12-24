@@ -14,10 +14,7 @@ import (
 	"github.com/Rizz404/ikuyo-finance-cloud/internal/database"
 )
 
-const (
-	transactionLimit = 50_000
-	deletionGrace    = 7 * 24 * time.Hour
-)
+const deletionGrace = 7 * 24 * time.Hour
 
 func (h *handler) GetMe(c *echo.Context) error {
 	user, err := h.queries.GetUser(c.Request().Context(), userID(c))
@@ -29,7 +26,7 @@ func (h *handler) GetMe(c *echo.Context) error {
 		MainCurrency:     api.CurrencyCode(user.MainCurrency),
 		Revision:         user.Revision,
 		TransactionCount: int(user.TransactionCount),
-		TransactionLimit: transactionLimit,
+		TransactionLimit: h.transactionLimit,
 	}
 	if user.DeletionRequestedAt.Valid {
 		at := user.DeletionRequestedAt.Time.Add(deletionGrace).UTC()

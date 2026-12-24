@@ -222,7 +222,8 @@ Database tidak bisa menjaga semuanya sendiri:
 - Item otomatis boleh dihapus walau sudah menghasilkan transaksi.
 - Mata uang aset tidak bisa diubah setelah aset punya transaksi atau item otomatis, termasuk yang sudah dihapus.
 - Transfer ditolak sampai fiturnya dirilis.
-- Batas 50.000 menghitung transaksi yang tidak dihapus.
+- Batas 50.000 menghitung transaksi yang tidak dihapus, dan hanya menolak transaksi baru atau yang dipulihkan.
+- ID transaksi otomatis harus sesuai [rumus hash](api-sync.md#rumus-id-transaksi-otomatis), dan `recurring_item_id` serta `scheduled_for` tidak bisa diubah.
 
 ## Migrasi data aplikasi lama
 

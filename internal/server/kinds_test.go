@@ -38,6 +38,16 @@ var kinds = []kind{
 	{entity: "recurring_item", field: "description", refs: []string{"group_id", "asset_id", "category_id"}, prepare: func(s *session) func(int) obj {
 		return versioned(itemData(s.newGroup(), s.newAsset(), s.newCategory("expense")), "description")
 	}},
+	{entity: "transaction", field: "description", refs: []string{"asset_id", "category_id"}, prepare: func(s *session) func(int) obj {
+		return versioned(txData(s.newAsset(), s.newCategory("expense")), "description")
+	}},
+}
+
+func txData(asset string, category any) obj {
+	return obj{"kind": "expense", "asset_id": asset, "amount_minor": 15000, "to_asset_id": nil,
+		"to_amount_minor": nil, "category_id": category, "is_adjustment": false,
+		"occurred_at": "2026-12-24T00:30:00+07:00", "occurred_on": "2026-12-24", "description": nil,
+		"recurring_item_id": nil, "scheduled_for": nil, "created_at": "2026-12-24T00:31:10+07:00"}
 }
 
 func (s *session) newAsset() string {

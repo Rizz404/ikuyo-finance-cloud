@@ -25,16 +25,28 @@ const (
 )
 
 type handler struct {
-	db       *pgxpool.Pool
-	queries  *database.Queries
-	verifier *auth.Verifier
-	sync     *syncer.Service
+	db               *pgxpool.Pool
+	queries          *database.Queries
+	verifier         *auth.Verifier
+	sync             *syncer.Service
+	transactionLimit int
 }
 
 var _ api.ServerInterface = (*handler)(nil)
 
 func New(db *pgxpool.Pool, verifier *auth.Verifier, logger *slog.Logger) http.Handler {
-	h := &handler{db: db, queries: database.New(db), verifier: verifier, sync: syncer.New(db)}
+	return newWithLimit(db, verifier, logger, syncer.TransactionLimit)
+}
+
+// newWithLimit memungkinkan test memakai kuota kecil.
+func newWithLimit(db *pgxpool.Pool, verifier *auth.Verifier, logger *slog.Logger, transactionLimit int) http.Handler {
+	h := &handler{
+		db:               db,
+		queries:          database.New(db),
+		verifier:         verifier,
+		sync:             syncer.New(db, transactionLimit),
+		transactionLimit: transactionLimit,
+	}
 
 	e := echo.New()
 	e.Logger = logger

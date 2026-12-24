@@ -17,6 +17,7 @@ import (
 type scope struct {
 	q      *database.Queries
 	userID uuid.UUID
+	quota  *quota // hanya terisi saat push
 }
 
 func (s scope) checkEpoch(ctx context.Context, epoch uuid.UUID) error {
@@ -90,6 +91,7 @@ var entities = []struct {
 	{api.EntityTypeCategory, categories{}},
 	{api.EntityTypeRecurringGroup, recurringGroups{}},
 	{api.EntityTypeRecurringItem, recurringItems{}},
+	{api.EntityTypeTransaction, transactions{}},
 }
 
 func lookup(kind api.EntityType) (entity, bool) {
@@ -145,6 +147,12 @@ func (r record) change() (api.Change, error) {
 			c.Data = &data
 		}
 		err = out.FromRecurringItemChange(c)
+	case api.TransactionData:
+		c := api.TransactionChange{Id: r.id, Revision: r.revision, Deleted: r.deleted}
+		if !r.deleted {
+			c.Data = &data
+		}
+		err = out.FromTransactionChange(c)
 	default:
 		err = fmt.Errorf("jenis data tidak dikenal: %T", r.data)
 	}

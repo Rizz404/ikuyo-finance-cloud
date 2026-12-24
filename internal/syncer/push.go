@@ -23,11 +23,12 @@ var (
 )
 
 type Service struct {
-	db *pgxpool.Pool
+	db               *pgxpool.Pool
+	transactionLimit int64
 }
 
-func New(db *pgxpool.Pool) *Service {
-	return &Service{db: db}
+func New(db *pgxpool.Pool, transactionLimit int) *Service {
+	return &Service{db: db, transactionLimit: int64(transactionLimit)}
 }
 
 // Push memproses perubahan berurutan dalam satu transaksi. Penolakan hanya
@@ -37,7 +38,7 @@ func (s *Service) Push(ctx context.Context, userID uuid.UUID, request PushReques
 	// Read committed: setelah mendapat kunci, push harus melihat hasil push sebelumnya.
 	options := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
 	err := pgx.BeginTxFunc(ctx, s.db, options, func(tx pgx.Tx) error {
-		sc := scope{q: database.New(tx), userID: userID}
+		sc := scope{q: database.New(tx), userID: userID, quota: &quota{limit: s.transactionLimit}}
 
 		if err := sc.checkEpoch(ctx, request.Epoch); err != nil {
 			return err

@@ -80,3 +80,24 @@ type RecurringItem struct {
 	UpdatedAt   time.Time
 	DeletedAt   pgtype.Timestamptz
 }
+
+type Transaction struct {
+	UserID          uuid.UUID
+	ID              string
+	Kind            string
+	AssetID         string
+	AmountMinor     int64
+	ToAssetID       *string
+	ToAmountMinor   pgtype.Int8
+	CategoryID      *string
+	IsAdjustment    bool
+	OccurredAt      time.Time
+	OccurredOn      pgtype.Date
+	Description     *string
+	RecurringItemID *string
+	ScheduledFor    pgtype.Timestamp
+	Revision        int64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	DeletedAt       pgtype.Timestamptz
+}
