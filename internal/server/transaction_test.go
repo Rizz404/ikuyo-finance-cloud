@@ -123,24 +123,29 @@ func TestRecurringTransactions(t *testing.T) {
 	s.reject(upsert("transaction", syncer.RecurringTransactionID(missing, "2026-12-24T08:00"), 0,
 		with(body, "recurring_item_id", missing)), "missing_reference")
 
+	// Item milik pengguna lain tidak bisa dirujuk.
+	other := s.fixture.session()
+	otherAsset := other.newAsset()
+	other.reject(upsert("transaction", id, 0, with(body, "asset_id", otherAsset)), "missing_reference")
+
 	rev := s.apply(upsert("transaction", id, 0, body))
 	if got := s.snapshot()["transaction/"+id].Data; got["scheduled_for"] != "2026-12-24T08:00" || got["recurring_item_id"] != item {
 		t.Fatalf("data = %v", got)
 	}
 
 	// Perangkat lain dengan isi berbeda, baik sebelum maupun sesudah dihapus.
-	other := with(with(body, "amount_minor", 999), "occurred_at", "2026-12-24T08:00:00+09:00")
-	r := s.push(upsert("transaction", id, 0, other))[0]
+	changed := with(with(body, "amount_minor", 999), "occurred_at", "2026-12-24T08:00:00+09:00")
+	r := s.push(upsert("transaction", id, 0, changed))[0]
 	if r.Status != "already_exists" || r.Server.Revision != rev || r.Server.Deleted {
 		t.Fatalf("isi beda: %s", describe(r))
 	}
 
 	// Isi boleh diubah, asal jadwalnya tetap.
-	rev = s.apply(upsert("transaction", id, rev, other))
+	rev = s.apply(upsert("transaction", id, rev, changed))
 	s.reject(upsert("transaction", id, rev, with(with(body, "recurring_item_id", nil), "scheduled_for", nil)), "invalid_data")
 
 	rev = s.apply(remove("transaction", id, rev))
-	for _, content := range []obj{body, other} {
+	for _, content := range []obj{body, changed} {
 		r = s.push(upsert("transaction", id, 0, content))[0]
 		if r.Status != "already_exists" || !r.Server.Deleted || r.Server.Revision != rev {
 			t.Fatalf("sudah dihapus: %s", describe(r))

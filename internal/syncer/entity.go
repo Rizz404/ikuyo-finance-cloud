@@ -92,6 +92,7 @@ var entities = []struct {
 	{api.EntityTypeRecurringGroup, recurringGroups{}},
 	{api.EntityTypeRecurringItem, recurringItems{}},
 	{api.EntityTypeTransaction, transactions{}},
+	{api.EntityTypeBudget, budgets{}},
 }
 
 func lookup(kind api.EntityType) (entity, bool) {
@@ -153,6 +154,12 @@ func (r record) change() (api.Change, error) {
 			c.Data = &data
 		}
 		err = out.FromTransactionChange(c)
+	case api.BudgetData:
+		c := api.BudgetChange{Id: r.id, Revision: r.revision, Deleted: r.deleted}
+		if !r.deleted {
+			c.Data = &data
+		}
+		err = out.FromBudgetChange(c)
 	default:
 		err = fmt.Errorf("jenis data tidak dikenal: %T", r.data)
 	}

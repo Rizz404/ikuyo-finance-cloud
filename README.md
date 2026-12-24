@@ -2,7 +2,7 @@
 
 Backend sinkronisasi dan web dashboard untuk [Ikuyo Finance](https://github.com/Rizz404/ikuyo_finance).
 
-**Status: sync sebagian.** Yang sudah jalan: `GET /healthz`, `GET` dan `PATCH /v1/me`, serta `push` dan `pull` untuk aset, kategori, transaksi otomatis (grup dan item), dan transaksi, termasuk kuotanya. Endpoint lain masih membalas `501 not_implemented`, dan `push` untuk data lain ditolak dengan `not_supported`.
+**Status: sync server.** Yang sudah jalan: `GET /healthz`, `GET` dan `PATCH /v1/me`, serta `push` dan `pull` untuk semua jenis data. Transfer antar-aset masih ditolak dengan `not_supported`, dan endpoint lain membalas `501 not_implemented`.
 
 ## Dokumen
 

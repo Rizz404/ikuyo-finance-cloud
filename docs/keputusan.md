@@ -37,7 +37,7 @@ Terakhir diperbarui: 24 Desember 2026.
 
 ## Detail rancangan
 
-Nomor 2 sampai 4, 10, dan 11 sudah disetujui. Nomor 1 dan 5 sampai 9 adalah pilihan teknis yang mengikuti keputusan lain.
+Nomor 2 sampai 4 dan 10 sampai 12 sudah disetujui. Nomor 1 dan 5 sampai 9 adalah pilihan teknis yang mengikuti keputusan lain.
 
 1. **Satu jalur tulis.** Aplikasi dan dashboard sama-sama menulis lewat `POST /v1/sync/push`. Validasi, revisi, dan konflik cukup dibuat sekali.
 2. **Template transaksi otomatis berdiri sendiri.** Sekarang item otomatis menunjuk ke transaksi sungguhan, sehingga mengubah transaksi itu ikut mengubah template. Di skema baru, item menyimpan nominal, aset, dan kategorinya sendiri.
@@ -50,6 +50,7 @@ Nomor 2 sampai 4, 10, dan 11 sudah disetujui. Nomor 1 dan 5 sampai 9 adalah pili
 9. **Tabel kurs menyusul** bersama endpoint dashboard yang membutuhkannya. `push`/`pull` tidak memakai kurs.
 10. **Penanda versi database (`sync_epoch`).** `push` dan `pull` menolak penanda lama dengan `409`, supaya revisi yang terpakai ulang setelah pemulihan backup tidak menimpa data. Disetujui.
 11. **Yang masih dipakai tidak bisa diubah artinya.** Jenis kategori yang masih dipakai, serta mata uang aset yang punya transaksi atau item otomatis, ditolak dengan `in_use`. Disetujui.
+12. **Aturan transaksi otomatis dan kuota.** Grup yang masih punya item aktif tidak bisa dihapus ("aktif" sementara diartikan belum dihapus, termasuk yang `is_active` false; tafsiran ini belum dikonfirmasi); item boleh dihapus, dan transaksi dari perangkat offline tetap diterima; jadwal yang sama dianggap `already_exists`; kuota hanya menolak transaksi baru atau yang dipulihkan. Rinciannya di [kontrak API](api-sync.md). Disetujui.
 
 ## Layanan luar
 

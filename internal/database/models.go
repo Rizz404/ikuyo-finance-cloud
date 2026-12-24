@@ -25,6 +25,21 @@ type Asset struct {
 	DeletedAt           pgtype.Timestamptz
 }
 
+type Budget struct {
+	UserID      uuid.UUID
+	ID          string
+	CategoryID  string
+	Currency    string
+	AmountMinor int64
+	Period      string
+	StartOn     pgtype.Date
+	EndOn       pgtype.Date
+	Revision    int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   pgtype.Timestamptz
+}
+
 type Category struct {
 	UserID    uuid.UUID
 	ID        string

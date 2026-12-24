@@ -133,7 +133,10 @@ Kesalahan pada satu perubahan hanya menolak perubahan itu:
 | Kasus | `code` |
 |---|---|
 | `data` tidak sesuai skema, atau `delete` membawa `data` | `invalid_data` |
-| Entity belum didukung (saat ini `budget`), atau transaksi berjenis `transfer` | `not_supported` |
+| Transaksi berjenis `transfer` | `not_supported` |
+| Anggaran `custom` tanpa `start_on` atau `end_on` | `invalid_data` |
+| Anggaran menunjuk kategori yang tidak ada | `missing_reference` |
+| Anggaran menunjuk kategori yang sudah dihapus | `deleted_reference` |
 | Transaksi: `to_asset_id` atau `to_amount_minor` terisi, atau hanya salah satu dari `recurring_item_id` dan `scheduled_for` | `invalid_data` |
 | Transaksi otomatis dengan ID yang tidak sesuai rumus, atau `recurring_item_id` atau `scheduled_for` diubah | `invalid_data` |
 | Transaksi menunjuk aset, kategori, atau item yang tidak ada | `missing_reference` |
@@ -193,10 +196,10 @@ Wajib dilakukan setiap kali database dipulihkan, sebelum server menerima request
 
 1. Hentikan server.
 2. Pulihkan database dan jalankan migrasi.
-3. Ganti penandanya:
+3. Ganti penandanya, lewat `psql` ke database yang baru dipulihkan:
 
-   ```powershell
-   psql $env:DATABASE_URL -c "UPDATE sync_epoch SET id = gen_random_uuid()"
+   ```sql
+   UPDATE sync_epoch SET id = gen_random_uuid();
    ```
 
 4. Jalankan server.
@@ -247,6 +250,7 @@ Dashboard memakai aturan yang sama, tetapi konflik langsung ditampilkan di formu
 - `recurring_item_id` dan `scheduled_for` tidak bisa diubah setelah transaksi dibuat (`invalid_data`).
 - Jadwal yang sama yang dikirim dengan `base_revision` 0 dibalas `already_exists`, walau isinya berbeda atau transaksinya sudah dihapus.
 - Item otomatis boleh dihapus walau sudah menghasilkan transaksi. Transaksi dari perangkat offline tetap diterima walau item asalnya sudah dihapus, selama aset dan kategorinya masih ada.
+- Item yang sudah menghasilkan transaksi harus tetap dikirim, walau dibuat lalu dihapus sebelum sempat tersinkron. Kalau antreannya digabung menjadi kosong, transaksinya ditolak `missing_reference`.
 - `effective_from` diperbarui saat grup dibuat, jadwalnya diubah, atau jeda berakhir.
 - Perangkat memeriksa jadwal mulai dari waktu paling akhir antara `effective_from`, tanggal mulai, dan 7 hari ke belakang.
 - Kalau sedang online, perangkat melakukan `pull` sebelum menjalankan jadwal.
@@ -291,7 +295,7 @@ String recurringTransactionId(String itemId, String scheduledFor) {
 
 ## Kuota
 
-Satu akun memuat maksimal 50.000 transaksi yang belum dihapus. Saat penuh, hanya transaksi baru dan transaksi yang dipulihkan yang ditolak dengan `quota_exceeded`; mengubah dan menghapus tetap boleh. Penghapusan dalam satu `push` langsung membuka tempat untuk perubahan setelahnya.
+Satu akun memuat maksimal 50.000 transaksi yang belum dihapus. Saat penuh, hanya transaksi baru dan transaksi yang dipulihkan yang ditolak dengan `quota_exceeded`; mengubah dan menghapus tetap boleh. Penghapusan dalam satu `push` langsung membuka tempat untuk perubahan setelahnya, jadi client sebaiknya mengirim penghapusan transaksi lebih dulu daripada transaksi baru.
 
 ## Login pertama
 

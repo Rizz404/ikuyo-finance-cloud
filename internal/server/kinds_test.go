@@ -41,7 +41,19 @@ var kinds = []kind{
 	{entity: "transaction", field: "description", refs: []string{"asset_id", "category_id"}, prepare: func(s *session) func(int) obj {
 		return versioned(txData(s.newAsset(), s.newCategory("expense")), "description")
 	}},
+	{entity: "budget", field: "amount_minor", refs: []string{"category_id"}, prepare: func(s *session) func(int) obj {
+		data := budgetData(s.newCategory("expense"))
+		return func(version int) obj { return with(data, "amount_minor", 1000+version) }
+	}},
 }
+
+func budgetData(category string) obj {
+	return obj{"category_id": category, "currency": "IDR", "amount_minor": 500000, "period": "monthly",
+		"start_on": nil, "end_on": nil, "created_at": "2026-12-24T00:31:10+07:00"}
+}
+
+// equalField membandingkan nilai kiriman dengan nilai hasil decode JSON.
+func equalField(got, want any) bool { return fmt.Sprint(got) == fmt.Sprint(want) }
 
 func txData(asset string, category any) obj {
 	return obj{"kind": "expense", "asset_id": asset, "amount_minor": 15000, "to_asset_id": nil,
@@ -149,7 +161,7 @@ func TestEveryKindConflict(t *testing.T) {
 			}
 			server := *b.Server
 			if server.Entity != k.entity || server.ID != id || server.Deleted || server.Revision != *a.Revision ||
-				server.Data[k.field] != data(winner)[k.field] {
+				!equalField(server.Data[k.field], data(winner)[k.field]) {
 				t.Fatalf("versi server: %s", describe(b))
 			}
 			if got := s.snapshot()[k.entity+"/"+id]; !reflect.DeepEqual(got, server) {
@@ -170,7 +182,7 @@ func TestEveryKindEditVersusDelete(t *testing.T) {
 		base := s.apply(upsert(k.entity, id, 0, data(0)))
 		edited := s.apply(upsert(k.entity, id, base, data(1)))
 		r := s.push(remove(k.entity, id, base))[0]
-		if r.Status != "conflict" || r.Server.Deleted || r.Server.Revision != edited || r.Server.Data[k.field] != data(1)[k.field] {
+		if r.Status != "conflict" || r.Server.Deleted || r.Server.Revision != edited || !equalField(r.Server.Data[k.field], data(1)[k.field]) {
 			t.Fatalf("hapus lawan ubah: %s", describe(r))
 		}
 
@@ -193,7 +205,7 @@ func TestEveryKindEditVersusDelete(t *testing.T) {
 		}
 
 		restored := s.apply(upsert(k.entity, id, deleted, data(2)))
-		if got := s.snapshot()[k.entity+"/"+id]; got.Deleted || got.Revision != restored || got.Data[k.field] != data(2)[k.field] {
+		if got := s.snapshot()[k.entity+"/"+id]; got.Deleted || got.Revision != restored || !equalField(got.Data[k.field], data(2)[k.field]) {
 			t.Fatalf("pulihkan: %v", got)
 		}
 	})

@@ -274,7 +274,7 @@ func matchesContract(t *testing.T, changes map[string]change) {
 	}
 	names := map[string]string{"asset": "AssetData", "category": "CategoryData",
 		"recurring_group": "RecurringGroupData", "recurring_item": "RecurringItemData",
-		"transaction": "TransactionData"}
+		"transaction": "TransactionData", "budget": "BudgetData"}
 	for key, c := range changes {
 		if c.Deleted {
 			if c.Data != nil {
@@ -569,7 +569,8 @@ func TestMixedRequest(t *testing.T) {
 		upsert("transaction", newID(), 0, obj{"apa saja": 1}),
 		upsert("category", newID(), 0, categoryData("yatim", "expense", newID())),
 		upsert("category", categoryID, 0, categoryData("Makan", "expense", nil)),
-		remove("budget", newID(), 0),
+		upsert("transaction", newID(), 0, with(with(with(with(txData(assetID, nil), "kind", "transfer"),
+			"to_asset_id", newID()), "to_amount_minor", 1), "description", "transfer")),
 		upsert("recurring_group", newID(), 0, obj{}),
 		upsert("recurring_item", newID(), 0, obj{}),
 		with(remove("asset", assetID, 1), "data", assetData("A")),
@@ -793,7 +794,13 @@ func TestPullDefaultLimit(t *testing.T) {
 // Push hanya membuat data baru, jadi revisi 1..N harus diterima tanpa celah.
 func TestPullDuringPushes(t *testing.T) {
 	s := newSession(t)
-	const writers, rounds, batch = 4, 15, 4
+	const writers, rounds = 4, 15
+	batch := len(kinds)
+	makers := make([]func(int) obj, batch)
+	for i, k := range kinds {
+		makers[i] = k.prepare(s)
+	}
+	prepared := s.revision()
 
 	var wg sync.WaitGroup
 	failures := make(chan string, writers*rounds)
@@ -802,11 +809,7 @@ func TestPullDuringPushes(t *testing.T) {
 		for r := range bodies {
 			mutations := make([]obj, batch)
 			for i := range mutations {
-				if i%2 == 0 {
-					mutations[i] = upsert("category", newID(), 0, categoryData("K", "expense", nil))
-				} else {
-					mutations[i] = upsert("asset", newID(), 0, assetData("A"))
-				}
+				mutations[i] = upsert(kinds[i].entity, newID(), 0, makers[i](r))
 			}
 			bodies[r] = pushBody(t, mutations...)
 		}
@@ -843,7 +846,7 @@ func TestPullDuringPushes(t *testing.T) {
 	for f := range failures {
 		t.Fatal(f)
 	}
-	if after != writers*rounds*batch {
+	if after != prepared+int64(writers*rounds*batch) {
 		t.Fatalf("revisi terakhir = %d", after)
 	}
 }
@@ -975,8 +978,8 @@ func TestSyncEpochAfterRestore(t *testing.T) {
 	}
 }
 
-// Mengikuti langkah sync ulang di docs/api-sync.md: semua data lokal dikirim
-// dengan base_revision 0.
+// Sync ulang dengan penanda baru: data lokal yang dikirim dengan base_revision 0
+// tidak menimpa apa pun di server.
 func TestResyncAfterRestore(t *testing.T) {
 	s := newSession(t)
 	same, edited, lost, removed := newID(), newID(), newID(), newID()
