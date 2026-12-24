@@ -29,7 +29,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if got := objects(t, db); got != (counts{}) {
 		t.Fatalf("database harus kosong: %+v", got)
 	}
-	full := counts{Tables: 8, Domains: 2}
+	full := counts{Tables: 9, Domains: 2}
 
 	if _, err := migrator.Up(ctx); err != nil {
 		t.Fatalf("up: %v", err)

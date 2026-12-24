@@ -14,8 +14,13 @@ import (
 	"github.com/Rizz404/ikuyo-finance-cloud/internal/database"
 )
 
-// ErrPendingDeletion berarti data akun hanya boleh dibaca.
-var ErrPendingDeletion = errors.New("akun menunggu dihapus")
+var (
+	// ErrPendingDeletion berarti data akun hanya boleh dibaca.
+	ErrPendingDeletion = errors.New("akun menunggu dihapus")
+	// ErrEpochMismatch berarti revisi yang dipegang client berasal dari database
+	// sebelum dipulihkan.
+	ErrEpochMismatch = errors.New("sync_epoch sudah diganti")
+)
 
 type Service struct {
 	db *pgxpool.Pool
@@ -27,13 +32,16 @@ func New(db *pgxpool.Pool) *Service {
 
 // Push memproses perubahan berurutan dalam satu transaksi. Penolakan hanya
 // berlaku untuk perubahan itu; error yang dikembalikan membatalkan semuanya.
-func (s *Service) Push(ctx context.Context, userID uuid.UUID, mutations []Mutation) ([]api.MutationResult, error) {
-	results := make([]api.MutationResult, 0, len(mutations))
+func (s *Service) Push(ctx context.Context, userID uuid.UUID, request PushRequest) ([]api.MutationResult, error) {
+	results := make([]api.MutationResult, 0, len(request.Mutations))
 	// Read committed: setelah mendapat kunci, push harus melihat hasil push sebelumnya.
 	options := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
 	err := pgx.BeginTxFunc(ctx, s.db, options, func(tx pgx.Tx) error {
 		sc := scope{q: database.New(tx), userID: userID}
 
+		if err := sc.checkEpoch(ctx, request.Epoch); err != nil {
+			return err
+		}
 		// Kunci dipegang sampai commit, jadi revisi satu pengguna selalu terlihat berurutan.
 		user, err := sc.q.LockUser(ctx, userID)
 		if err != nil {
@@ -44,7 +52,7 @@ func (s *Service) Push(ctx context.Context, userID uuid.UUID, mutations []Mutati
 		}
 
 		revision := user.Revision
-		for _, m := range mutations {
+		for _, m := range request.Mutations {
 			result, err := apply(ctx, sc, m, &revision)
 			if err != nil {
 				return err

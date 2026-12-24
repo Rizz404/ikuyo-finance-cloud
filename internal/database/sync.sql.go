@@ -34,6 +34,17 @@ func (q *Queries) GetAppliedMutation(ctx context.Context, arg GetAppliedMutation
 	return i, err
 }
 
+const getSyncEpoch = `-- name: GetSyncEpoch :one
+SELECT id FROM sync_epoch
+`
+
+func (q *Queries) GetSyncEpoch(ctx context.Context) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getSyncEpoch)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertAppliedMutation = `-- name: InsertAppliedMutation :exec
 INSERT INTO applied_mutations (user_id, mutation_id, request_hash, revision)
 VALUES ($1, $2, $3, $4)

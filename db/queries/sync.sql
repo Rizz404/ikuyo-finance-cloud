@@ -1,3 +1,6 @@
+-- name: GetSyncEpoch :one
+SELECT id FROM sync_epoch;
+
 -- name: LockUser :one
 -- NO KEY UPDATE: antrean push tanpa menahan insert yang merujuk ke users.
 SELECT revision, deletion_requested_at FROM users

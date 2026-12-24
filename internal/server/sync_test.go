@@ -41,6 +41,7 @@ type result struct {
 }
 
 type page struct {
+	SyncEpoch string   `json:"sync_epoch"`
 	Changes   []change `json:"changes"`
 	NextAfter int64    `json:"next_after"`
 	HasMore   bool     `json:"has_more"`
@@ -76,9 +77,23 @@ func upsert(entity, id string, base int64, data obj) obj {
 
 func remove(entity, id string, base int64) obj { return mutation(entity, id, "delete", base) }
 
+func epoch(t *testing.T) string {
+	t.Helper()
+	var id string
+	if err := testDB.QueryRow(context.Background(), "SELECT id::text FROM sync_epoch").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func pushBody(t *testing.T, mutations ...obj) string {
 	t.Helper()
-	body, err := json.Marshal(obj{"mutations": mutations})
+	return pushBodyAt(t, epoch(t), mutations...)
+}
+
+func pushBodyAt(t *testing.T, syncEpoch string, mutations ...obj) string {
+	t.Helper()
+	body, err := json.Marshal(obj{"sync_epoch": syncEpoch, "mutations": mutations})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +179,11 @@ func describe(r result) string {
 
 func (s *session) pull(after int64, limit int) page {
 	s.t.Helper()
-	return decode[page](s.t, s.do("GET", fmt.Sprintf("/v1/sync/pull?after=%d&limit=%d", after, limit), s.bearer, ""))
+	path := fmt.Sprintf("/v1/sync/pull?after=%d&limit=%d", after, limit)
+	if after > 0 {
+		path += "&sync_epoch=" + epoch(s.t)
+	}
+	return decode[page](s.t, s.do("GET", path, s.bearer, ""))
 }
 
 // snapshot menarik semua halaman dan menerapkannya seperti client.
@@ -297,8 +316,9 @@ func TestPushThenPull(t *testing.T) {
 		t.Fatalf("revision = %d", got)
 	}
 
-	empty := s.do("GET", "/v1/sync/pull?after=2", s.bearer, "")
-	if strings.TrimSpace(empty.Body.String()) != `{"changes":[],"next_after":2,"has_more":false}` {
+	empty := s.do("GET", "/v1/sync/pull?after=2&sync_epoch="+epoch(t), s.bearer, "")
+	want := `{"sync_epoch":"` + epoch(t) + `","changes":[],"next_after":2,"has_more":false}`
+	if strings.TrimSpace(empty.Body.String()) != want {
 		t.Fatalf("pull kosong = %s", empty.Body)
 	}
 }
@@ -357,7 +377,8 @@ func TestRetryDoesNotDuplicate(t *testing.T) {
 	// Urutan key tidak membuat isinya berbeda.
 	id := created["mutation_id"].(string)
 	reordered := fmt.Sprintf(`{"mutations":[ {"data":{"created_at":"2026-12-24T00:31:10+07:00","icon":null,"opening_balance_minor":0,
-		"currency":"IDR","kind":"cash","name":"Dompet"},"base_revision":0,"operation":"upsert","id":%q,"entity":"asset","mutation_id":%q}]}`, assetID, id)
+		"currency":"IDR","kind":"cash","name":"Dompet"},"base_revision":0,"operation":"upsert","id":%q,"entity":"asset","mutation_id":%q}],
+		"sync_epoch":%q}`, assetID, id, epoch(t))
 	r := decode[results](t, s.do("POST", "/v1/sync/push", s.bearer, reordered)).Results[0]
 	if r.Status != "applied" || *r.Revision != 1 {
 		t.Fatalf("hasil: %s", describe(r))
@@ -650,6 +671,11 @@ func TestMalformedRequest(t *testing.T) {
 		`{"MUTATIONS":[]}`,
 		pushBody(t, good) + "{}",
 		strings.Replace(pushBody(t, good), `{"mutations"`, `{"extra":1,"mutations"`, 1),
+		// Tanpa sync_epoch, atau bentuknya salah.
+		strings.Replace(pushBody(t, good), `"sync_epoch"`, `"lain"`, 1),
+		pushBodyAt(t, "", good),
+		pushBodyAt(t, "bukan-uuid", good),
+		pushBodyAt(t, strings.ReplaceAll(epoch(t), "-", ""), good),
 	}
 	for _, broken := range []obj{
 		without("mutation_id"), without("entity"), without("id"), without("operation"), without("base_revision"),
@@ -903,6 +929,119 @@ func TestSyncIsolation(t *testing.T) {
 			t.Fatalf("A menerima data B: %v", c)
 		}
 	}
+}
+
+func replaceEpoch(t *testing.T) {
+	t.Helper()
+	exec(t, "UPDATE sync_epoch SET id = gen_random_uuid()")
+}
+
+func TestSyncEpochAfterRestore(t *testing.T) {
+	s := newSession(t)
+	assetID := newID()
+	create := upsert("asset", assetID, 0, assetData("sebelum restore"))
+	s.apply(create)
+	before := s.snapshot()
+	old := epoch(t)
+	replaceEpoch(t)
+
+	pushes := []string{
+		pushBodyAt(t, old, create),
+		pushBodyAt(t, old, upsert("asset", assetID, 1, assetData("menimpa"))),
+		pushBodyAt(t, old, remove("asset", assetID, 1)),
+		pushBodyAt(t, old, upsert("asset", newID(), 0, assetData("baru"))),
+		pushBodyAt(t, uuid.NewString(), upsert("asset", newID(), 0, assetData("baru"))),
+	}
+	for _, body := range pushes {
+		s.problem(s.do("POST", "/v1/sync/push", s.bearer, body), http.StatusConflict, api.SyncEpochMismatch)
+	}
+	for _, query := range []string{"after=1&sync_epoch=" + old, "after=0&sync_epoch=" + old} {
+		s.problem(s.do("GET", "/v1/sync/pull?"+query, s.bearer, ""), http.StatusConflict, api.SyncEpochMismatch)
+	}
+	for _, query := range []string{"after=1", "after=1&sync_epoch=", "after=1&sync_epoch=abc"} {
+		s.problem(s.do("GET", "/v1/sync/pull?"+query, s.bearer, ""), http.StatusBadRequest, api.InvalidRequest)
+	}
+	if !reflect.DeepEqual(before, s.snapshot()) || s.revision() != 1 ||
+		count(t, "assets", s.id) != 1 || count(t, "applied_mutations", s.id) != 1 {
+		t.Fatal("request dengan penanda lama mengubah data")
+	}
+
+	// Tanpa penanda dan after=0 adalah awal sync ulang.
+	p := decode[page](t, s.do("GET", "/v1/sync/pull", s.bearer, ""))
+	if p.SyncEpoch != epoch(t) || p.SyncEpoch == old || len(p.Changes) != 1 {
+		t.Fatalf("page = %+v", p)
+	}
+}
+
+// Mengikuti langkah sync ulang di docs/api-sync.md: semua data lokal dikirim
+// dengan base_revision 0.
+func TestResyncAfterRestore(t *testing.T) {
+	s := newSession(t)
+	same, edited, lost, removed := newID(), newID(), newID(), newID()
+	s.apply(upsert("asset", same, 0, assetData("sama")))
+	s.apply(upsert("asset", edited, 0, assetData("versi backup")))
+	s.apply(upsert("asset", removed, 0, assetData("dihapus lokal")))
+	replaceEpoch(t)
+
+	out := s.push(
+		upsert("asset", same, 0, assetData("sama")),
+		upsert("asset", edited, 0, assetData("diubah setelah backup")),
+		upsert("asset", lost, 0, assetData("dibuat setelah backup")),
+		remove("asset", removed, 0),
+	)
+	for i, want := range []string{"already_exists", "conflict", "applied", "conflict"} {
+		if out[i].Status != want {
+			t.Fatalf("hasil %d: %s", i, describe(out[i]))
+		}
+	}
+	state := s.snapshot()
+	for id, name := range map[string]string{same: "sama", edited: "versi backup", lost: "dibuat setelah backup", removed: "dihapus lokal"} {
+		if got := state["asset/"+id]; got.Deleted || got.Data["name"] != name {
+			t.Fatalf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestCategoryKindLockedWhileUsed(t *testing.T) {
+	s := newSession(t)
+	asset := newID()
+	s.apply(upsert("asset", asset, 0, assetData("A")))
+
+	uses := map[string]struct {
+		add     func(category string)
+		release string
+	}{
+		"transaksi": {func(id string) { addTransaction(t, s.id, asset, nil, &id, false) }, "transactions"},
+		"otomatis":  {func(id string) { addRecurringItem(t, s.id, asset, &id) }, "recurring_items"},
+		"anggaran":  {func(id string) { addBudget(t, s.id, id) }, "budgets"},
+	}
+	for name, use := range uses {
+		t.Run(name, func(t *testing.T) {
+			s.t = t
+			id := newID()
+			rev := s.apply(upsert("category", id, 0, categoryData("K", "expense", nil)))
+			use.add(id)
+			s.reject(upsert("category", id, rev, categoryData("K", "income", nil)), "in_use")
+			rev = s.apply(upsert("category", id, rev, categoryData("ganti nama", "expense", nil)))
+
+			// Yang sudah dihapus tidak menahan.
+			exec(t, "UPDATE "+use.release+" SET deleted_at = now() WHERE user_id = $1 AND category_id = $2", s.id, id)
+			s.apply(upsert("category", id, rev, categoryData("K", "income", nil)))
+		})
+	}
+}
+
+func TestAssetCurrencyLockedByRecurringItem(t *testing.T) {
+	s := newSession(t)
+	id := newID()
+	rev := s.apply(upsert("asset", id, 0, assetData("A")))
+	addRecurringItem(t, s.id, id, nil)
+	usd := with(assetData("A"), "currency", "USD")
+	s.reject(upsert("asset", id, rev, usd), "in_use")
+	rev = s.apply(upsert("asset", id, rev, assetData("ganti nama")))
+
+	exec(t, "UPDATE recurring_items SET deleted_at = now() WHERE user_id = $1", s.id)
+	s.reject(upsert("asset", id, rev, usd), "in_use")
 }
 
 func TestAssetRules(t *testing.T) {

@@ -42,27 +42,44 @@ type Mutation struct {
 	hash         []byte
 }
 
+type PushRequest struct {
+	Epoch     uuid.UUID
+	Mutations []Mutation
+}
+
 // ParsePush memeriksa bentuk request. body harus hasil decode dengan UseNumber.
 // false berarti seluruh request ditolak.
-func ParsePush(body any) ([]Mutation, bool) {
+func ParsePush(body any) (PushRequest, bool) {
+	var request PushRequest
 	object, ok := body.(map[string]any)
-	if !ok || len(object) != 1 {
-		return nil, false
+	if !ok || len(object) != 2 {
+		return request, false
+	}
+	if request.Epoch, ok = parseUUID(object["sync_epoch"]); !ok {
+		return request, false
 	}
 	items, ok := object["mutations"].([]any)
 	if !ok || len(items) == 0 || len(items) > maxMutations {
-		return nil, false
+		return request, false
 	}
 
-	mutations := make([]Mutation, len(items))
+	request.Mutations = make([]Mutation, len(items))
 	for i, item := range items {
-		m, ok := parseMutation(item)
-		if !ok {
-			return nil, false
+		if request.Mutations[i], ok = parseMutation(item); !ok {
+			return request, false
 		}
-		mutations[i] = m
 	}
-	return mutations, true
+	return request, true
+}
+
+// parseUUID hanya menerima bentuk baku 36 karakter.
+func parseUUID(value any) (uuid.UUID, bool) {
+	text, ok := value.(string)
+	if !ok || len(text) != 36 {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(text)
+	return id, err == nil
 }
 
 func parseMutation(item any) (Mutation, bool) {
@@ -72,9 +89,8 @@ func parseMutation(item any) (Mutation, bool) {
 	fields := item.(map[string]any)
 
 	// Format uuid tidak diperiksa kin-openapi.
-	rawID := fields["mutation_id"].(string)
-	id, err := uuid.Parse(rawID)
-	if err != nil || len(rawID) != 36 {
+	id, ok := parseUUID(fields["mutation_id"])
+	if !ok {
 		return Mutation{}, false
 	}
 	base, err := fields["base_revision"].(json.Number).Int64()

@@ -44,6 +44,7 @@ POST /v1/sync/push
 
 ```json
 {
+  "sync_epoch": "3f6c1d2a-9b4e-4c7a-8d15-2e7b90a4c6f1",
   "mutations": [
     {
       "mutation_id": "0b0c2f0e-6a0e-4b57-9a3e-6c1f6f1f7f10",
@@ -125,7 +126,7 @@ Hanya perubahan yang menaikkan revisi dicatat di `applied_mutations`, selama 90 
 
 ### Penolakan
 
-Bentuk request yang rusak membalas `400 invalid_request` untuk seluruh request: bukan JSON, tidak ada `mutations`, jumlahnya 0 atau lebih dari 200, atau ada perubahan tanpa `mutation_id`, `entity`, `id`, `operation`, dan `base_revision` yang sah. Lebih dari 1 MB membalas `413 payload_too_large`.
+Bentuk request yang rusak membalas `400 invalid_request` untuk seluruh request: bukan JSON, tidak ada `sync_epoch` atau `mutations`, jumlahnya 0 atau lebih dari 200, atau ada perubahan tanpa `mutation_id`, `entity`, `id`, `operation`, dan `base_revision` yang sah. Lebih dari 1 MB membalas `413 payload_too_large`. `sync_epoch` yang sudah diganti membalas `409 sync_epoch_mismatch` (lihat [Setelah database dipulihkan](#setelah-database-dipulihkan)).
 
 Kesalahan pada satu perubahan hanya menolak perubahan itu:
 
@@ -138,18 +139,20 @@ Kesalahan pada satu perubahan hanya menolak perubahan itu:
 | Induk adalah dirinya sendiri, sudah menjadi anak, atau berbeda jenis | `invalid_data` |
 | Kategori yang punya anak diganti jenisnya atau diberi induk | `in_use` |
 | Menghapus aset atau kategori yang masih dipakai, termasuk kategori yang punya anak | `in_use` |
-| Mengganti mata uang aset yang pernah punya transaksi, termasuk yang sudah dihapus | `in_use` |
+| Mengganti jenis kategori yang masih dipakai transaksi, item otomatis, atau anggaran | `in_use` |
+| Mengganti mata uang aset yang pernah punya transaksi atau item otomatis, termasuk yang sudah dihapus | `in_use` |
 
 Error database yang tidak terduga membatalkan seluruh request, jadi client mengirim ulang semuanya.
 
 ## Pull
 
 ```http
-GET /v1/sync/pull?after=41&limit=500
+GET /v1/sync/pull?after=41&limit=500&sync_epoch=3f6c1d2a-9b4e-4c7a-8d15-2e7b90a4c6f1
 ```
 
 ```json
 {
+  "sync_epoch": "3f6c1d2a-9b4e-4c7a-8d15-2e7b90a4c6f1",
   "changes": [
     {
       "entity": "category",
@@ -165,8 +168,48 @@ GET /v1/sync/pull?after=41&limit=500
 
 - Hasil diurutkan berdasarkan revisi, dan tiap data hanya muncul dalam versi terbarunya.
 - Data bisa menunjuk ke data yang baru muncul di halaman berikutnya. Client mengumpulkan semua halaman, lalu menerapkannya dalam satu transaksi lokal sesuai urutan relasi.
-- Posisi `after` disimpan dalam transaksi lokal yang sama. Kalau aplikasi berhenti di tengah, `pull` cukup diulang.
+- Posisi `after` dan `sync_epoch` disimpan dalam transaksi lokal yang sama. Kalau aplikasi berhenti di tengah, `pull` cukup diulang.
+- `sync_epoch` wajib dikirim kalau `after` lebih dari 0. Client yang belum punya memulai dari `after=0` tanpa `sync_epoch`, jadi `pull` selalu mendahului `push` pertama.
 - Data yang masih punya perubahan lokal belum terkirim tidak ditimpa. Kalau revisinya berbeda, data itu ditandai konflik.
+
+## Setelah database dipulihkan
+
+Database yang dipulihkan dari backup kembali ke revisi lama, lalu memakai ulang nomor yang sama. Tanpa penanda, `push` dengan revisi lama bisa menimpa data tanpa konflik, dan `pull` bisa melewatkan perubahan. `sync_epoch` menandai versi database untuk mencegahnya.
+
+### Mengganti penanda
+
+Wajib dilakukan setiap kali database dipulihkan, sebelum server menerima request lagi:
+
+1. Hentikan server.
+2. Pulihkan database dan jalankan migrasi.
+3. Ganti penandanya:
+
+   ```powershell
+   psql $env:DATABASE_URL -c "UPDATE sync_epoch SET id = gen_random_uuid()"
+   ```
+
+4. Jalankan server.
+
+### Sync ulang di client
+
+Saat menerima `409 sync_epoch_mismatch`, server belum memproses apa pun. Client:
+
+1. Menghentikan sync. Antrean dan data lokal **tidak** dibuang.
+2. Melupakan `after`, `sync_epoch`, dan semua revisi server yang tersimpan.
+3. Menarik ulang dari `after=0` tanpa `sync_epoch`. Halaman berikutnya memakai `sync_epoch` dari halaman pertama. Semua halaman dikumpulkan dulu.
+4. Membandingkan **seluruh** data lokal dengan hasilnya, bukan hanya isi antrean, karena perubahan yang sudah terkirim setelah backup juga hilang di server:
+
+   | Lokal dibanding server | Tindakan |
+   |---|---|
+   | Sama | Simpan revisi server, keluarkan dari antrean |
+   | Ada di lokal, tidak ada di server | Antrekan `upsert` dengan `base_revision` 0 |
+   | Ada di server, tidak ada di lokal | Ambil dari server |
+   | Berbeda, termasuk salah satunya sudah dihapus | Konflik; pengguna memilih |
+   | Antrean `delete` untuk data yang tidak ada di server | Keluarkan dari antrean |
+
+5. Memberi `mutation_id` baru pada semua yang dikirim ulang. ID lama mungkin masih tercatat di server dengan isi berbeda, sehingga dibalas `mutation_reused`.
+
+Penghapusan yang sudah terkirim setelah backup, dan barisnya sudah tidak disimpan di perangkat mana pun, akan muncul lagi.
 
 ## Alur di aplikasi
 

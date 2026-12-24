@@ -38,9 +38,11 @@ SELECT (
 )::boolean;
 
 -- name: AssetHasHistory :one
--- Termasuk transaksi terhapus: kalau dipulihkan, nominalnya tetap dalam mata uang lama.
-SELECT EXISTS (
-  SELECT 1 FROM transactions t
-  WHERE t.user_id = sqlc.arg(user_id)
-    AND (t.asset_id = sqlc.arg(id)::text OR t.to_asset_id = sqlc.arg(id)::text)
-);
+-- Termasuk yang sudah dihapus: kalau dipulihkan, nominalnya tetap dalam mata uang lama.
+SELECT (
+  EXISTS (SELECT 1 FROM transactions t
+    WHERE t.user_id = sqlc.arg(user_id)
+      AND (t.asset_id = sqlc.arg(id)::text OR t.to_asset_id = sqlc.arg(id)::text))
+  OR EXISTS (SELECT 1 FROM recurring_items r
+    WHERE r.user_id = sqlc.arg(user_id) AND r.asset_id = sqlc.arg(id)::text)
+)::boolean;

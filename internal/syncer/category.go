@@ -103,12 +103,26 @@ func (c categoryPayload) check(ctx context.Context, s scope, id string, current 
 		}
 	}
 
-	// Induk yang punya anak tidak boleh ganti jenis atau menjadi anak.
-	if current == nil || (c.data.ParentId == nil && current.data.(api.CategoryData).Kind == c.data.Kind) {
+	if current == nil {
 		return "", nil
 	}
-	children, err := s.q.CategoryHasChildren(ctx, database.CategoryHasChildrenParams{UserID: s.userID, ID: id})
-	if err != nil || !children {
+	kindChanged := current.data.(api.CategoryData).Kind != c.data.Kind
+	// Induk yang punya anak tidak boleh ganti jenis atau menjadi anak.
+	if kindChanged || c.data.ParentId != nil {
+		children, err := s.q.CategoryHasChildren(ctx, database.CategoryHasChildrenParams{UserID: s.userID, ID: id})
+		if err != nil {
+			return "", err
+		}
+		if children {
+			return api.InUse, nil
+		}
+	}
+	if !kindChanged {
+		return "", nil
+	}
+	// Jenis transaksi dan item otomatis harus tetap sama dengan kategorinya.
+	used, err := s.q.CategoryInUse(ctx, database.CategoryInUseParams{UserID: s.userID, ID: id})
+	if err != nil || !used {
 		return "", err
 	}
 	return api.InUse, nil

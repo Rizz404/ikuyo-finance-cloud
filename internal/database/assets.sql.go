@@ -13,11 +13,13 @@ import (
 )
 
 const assetHasHistory = `-- name: AssetHasHistory :one
-SELECT EXISTS (
-  SELECT 1 FROM transactions t
-  WHERE t.user_id = $1
-    AND (t.asset_id = $2::text OR t.to_asset_id = $2::text)
-)
+SELECT (
+  EXISTS (SELECT 1 FROM transactions t
+    WHERE t.user_id = $1
+      AND (t.asset_id = $2::text OR t.to_asset_id = $2::text))
+  OR EXISTS (SELECT 1 FROM recurring_items r
+    WHERE r.user_id = $1 AND r.asset_id = $2::text)
+)::boolean
 `
 
 type AssetHasHistoryParams struct {
@@ -25,12 +27,12 @@ type AssetHasHistoryParams struct {
 	ID     string
 }
 
-// Termasuk transaksi terhapus: kalau dipulihkan, nominalnya tetap dalam mata uang lama.
+// Termasuk yang sudah dihapus: kalau dipulihkan, nominalnya tetap dalam mata uang lama.
 func (q *Queries) AssetHasHistory(ctx context.Context, arg AssetHasHistoryParams) (bool, error) {
 	row := q.db.QueryRow(ctx, assetHasHistory, arg.UserID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const assetInUse = `-- name: AssetInUse :one

@@ -255,6 +255,7 @@ const (
 	NotImplemented         ProblemCode = "not_implemented"
 	PayloadTooLarge        ProblemCode = "payload_too_large"
 	RateLimited            ProblemCode = "rate_limited"
+	SyncEpochMismatch      ProblemCode = "sync_epoch_mismatch"
 	Unauthenticated        ProblemCode = "unauthenticated"
 	Unavailable            ProblemCode = "unavailable"
 )
@@ -275,6 +276,8 @@ func (e ProblemCode) Valid() bool {
 	case PayloadTooLarge:
 		return true
 	case RateLimited:
+		return true
+	case SyncEpochMismatch:
 		return true
 	case Unauthenticated:
 		return true
@@ -880,11 +883,19 @@ type PullChangesParams struct {
 	// After Revisi terakhir yang sudah disimpan client
 	After *int64 `form:"after,omitempty" json:"after,omitempty"`
 	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// SyncEpoch Nilai dari pull sebelumnya. Wajib kalau after lebih dari 0. Kalau
+	// sudah diganti, dibalas 409 sync_epoch_mismatch.
+	SyncEpoch *openapi_types.UUID `form:"sync_epoch,omitempty" json:"sync_epoch,omitempty"`
 }
 
 // PushChangesJSONBody defines body for PushChanges for application/json ContentType.
 type PushChangesJSONBody struct {
 	Mutations []Mutation `json:"mutations"`
+
+	// SyncEpoch Nilai dari pull terakhir. Kalau sudah diganti, seluruh
+	// request dibalas 409 sync_epoch_mismatch.
+	SyncEpoch openapi_types.UUID `json:"sync_epoch"`
 }
 
 // ListTransactionsParams defines parameters for ListTransactions.
@@ -1609,6 +1620,13 @@ func (w *ServerInterfaceWrapper) PullChanges(ctx *echo.Context) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// ------------- Optional query parameter "sync_epoch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sync_epoch", ctx.QueryParams(), &params.SyncEpoch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter sync_epoch: %s", err))
 	}
 
 	// Invoke the callback with all the unmarshaled arguments

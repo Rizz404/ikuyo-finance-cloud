@@ -20,17 +20,14 @@ func (h *handler) PushChanges(c *echo.Context) error {
 	if err := decodeJSON(c, &body); err != nil {
 		return err
 	}
-	mutations, ok := syncer.ParsePush(body)
+	request, ok := syncer.ParsePush(body)
 	if !ok {
 		return newError(http.StatusBadRequest, api.InvalidRequest, nil)
 	}
 
-	results, err := h.sync.Push(c.Request().Context(), userID(c), mutations)
-	if errors.Is(err, syncer.ErrPendingDeletion) {
-		return newError(http.StatusForbidden, api.AccountPendingDeletion, nil)
-	}
+	results, err := h.sync.Push(c.Request().Context(), userID(c), request)
 	if err != nil {
-		return err
+		return syncError(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"results": results})
 }
@@ -43,13 +40,23 @@ func (h *handler) PullChanges(c *echo.Context, params api.PullChangesParams) err
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
-	if after < 0 || limit < 1 || limit > maxPullLimit {
+	if after < 0 || limit < 1 || limit > maxPullLimit || (after > 0 && params.SyncEpoch == nil) {
 		return newError(http.StatusBadRequest, api.InvalidRequest, nil)
 	}
 
-	page, err := h.sync.Pull(c.Request().Context(), userID(c), after, limit)
+	page, err := h.sync.Pull(c.Request().Context(), userID(c), params.SyncEpoch, after, limit)
 	if err != nil {
-		return err
+		return syncError(err)
 	}
 	return c.JSON(http.StatusOK, page)
+}
+
+func syncError(err error) error {
+	switch {
+	case errors.Is(err, syncer.ErrPendingDeletion):
+		return newError(http.StatusForbidden, api.AccountPendingDeletion, nil)
+	case errors.Is(err, syncer.ErrEpochMismatch):
+		return newError(http.StatusConflict, api.SyncEpochMismatch, nil)
+	}
+	return err
 }

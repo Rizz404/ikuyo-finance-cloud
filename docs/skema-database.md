@@ -1,6 +1,6 @@
 # Skema database
 
-Rancangan untuk direview, belum menjadi file migrasi.
+Skema ini diterapkan lewat migrasi di [`db/migrations`](../db/migrations). Kalau dokumen dan migrasi berbeda, migrasi yang berlaku.
 
 ## Aturan utama
 
@@ -188,6 +188,13 @@ CREATE INDEX transactions_to_asset_idx
   ON transactions (user_id, to_asset_id) WHERE to_asset_id IS NOT NULL;
 CREATE INDEX transactions_category_idx ON transactions (user_id, category_id);
 CREATE INDEX applied_mutations_age_idx ON applied_mutations (applied_at);
+
+-- Satu baris. Diganti setiap kali database dipulihkan dari backup.
+CREATE TABLE sync_epoch (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  id        uuid NOT NULL DEFAULT gen_random_uuid()
+);
+INSERT INTO sync_epoch DEFAULT VALUES;
 ```
 
 ## Menghitung saldo
@@ -209,7 +216,8 @@ Database tidak bisa menjaga semuanya sendiri:
 - Data baru tidak boleh menunjuk ke data yang sudah dihapus.
 - Aset atau kategori yang masih dipakai tidak bisa dihapus.
 - Kategori hanya boleh bertingkat satu, dan jenisnya harus sama dengan induknya.
-- Mata uang aset tidak bisa diubah setelah aset punya transaksi, termasuk transaksi yang sudah dihapus.
+- Jenis kategori yang masih dipakai tidak bisa diubah.
+- Mata uang aset tidak bisa diubah setelah aset punya transaksi atau item otomatis, termasuk yang sudah dihapus.
 - Transfer ditolak sampai fiturnya dirilis.
 - Batas 50.000 menghitung transaksi yang tidak dihapus.
 

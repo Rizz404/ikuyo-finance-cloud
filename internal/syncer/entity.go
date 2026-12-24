@@ -16,6 +16,14 @@ type scope struct {
 	userID uuid.UUID
 }
 
+func (s scope) checkEpoch(ctx context.Context, epoch uuid.UUID) error {
+	current, err := s.q.GetSyncEpoch(ctx)
+	if err == nil && epoch != current {
+		err = ErrEpochMismatch
+	}
+	return err
+}
+
 // entity adalah satu jenis data yang bisa disinkronkan. Menambah jenis baru
 // berarti mengisi interface ini, mendaftarkannya di entities, dan menambah
 // kasus di record.change.

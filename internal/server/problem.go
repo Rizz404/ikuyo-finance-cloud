@@ -37,6 +37,7 @@ var titles = map[int]string{
 	http.StatusForbidden:             "Akun menunggu dihapus",
 	http.StatusNotFound:              "Tidak ditemukan",
 	http.StatusMethodNotAllowed:      "Method tidak diizinkan",
+	http.StatusConflict:              "Perlu sync ulang",
 	http.StatusRequestEntityTooLarge: "Request terlalu besar",
 	http.StatusInternalServerError:   "Kesalahan server",
 	http.StatusNotImplemented:        "Belum tersedia",
