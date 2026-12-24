@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"strings"
-	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
@@ -136,11 +135,4 @@ func decodeData(schema string, data, into any) bool {
 	}
 	raw, err := json.Marshal(data)
 	return err == nil && json.Unmarshal(raw, into) == nil
-}
-
-// instant menyamakan waktu dengan presisi PostgreSQL dan menolak tahun yang
-// tidak bisa ditulis kembali sebagai JSON.
-func instant(t time.Time) (time.Time, bool) {
-	t = t.UTC().Truncate(time.Microsecond)
-	return t, t.Year() >= 1 && t.Year() <= 9999
 }

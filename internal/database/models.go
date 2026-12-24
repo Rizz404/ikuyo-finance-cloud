@@ -38,3 +38,45 @@ type Category struct {
 	UpdatedAt time.Time
 	DeletedAt pgtype.Timestamptz
 }
+
+type RecurringGroup struct {
+	UserID         uuid.UUID
+	ID             string
+	Name           string
+	Description    *string
+	IsActive       bool
+	IsPaused       bool
+	PauseStartAt   pgtype.Timestamptz
+	PauseEndAt     pgtype.Timestamptz
+	Frequency      string
+	ScheduleTime   pgtype.Time
+	DayOfWeek      pgtype.Int2
+	DayOfMonth     pgtype.Int2
+	MonthOfYear    pgtype.Int2
+	IntervalDays   int16
+	ActiveDaysMask int16
+	StartOn        pgtype.Date
+	EndOn          pgtype.Date
+	EffectiveFrom  pgtype.Timestamp
+	Revision       int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	DeletedAt      pgtype.Timestamptz
+}
+
+type RecurringItem struct {
+	UserID      uuid.UUID
+	ID          string
+	GroupID     string
+	AssetID     string
+	CategoryID  *string
+	Kind        string
+	AmountMinor int64
+	Description *string
+	IsActive    bool
+	SortOrder   int32
+	Revision    int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   pgtype.Timestamptz
+}

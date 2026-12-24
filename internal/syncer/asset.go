@@ -3,7 +3,6 @@ package syncer
 import (
 	"context"
 	"errors"
-	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,30 +53,32 @@ func (assets) changes(ctx context.Context, s scope, after int64, limit int32) ([
 	return records, nil
 }
 
-func (assets) decode(data any) (payload, bool) {
+func (assets) decode(_ string, data any) (payload, api.MutationResultCode) {
 	var a assetPayload
 	if !decodeData("AssetData", data, &a.data) {
-		return nil, false
+		return nil, api.InvalidData
 	}
 	var ok bool
-	a.data.CreatedAt, ok = instant(a.data.CreatedAt)
-	return a, ok
+	if a.data.CreatedAt, ok = instant(a.data.CreatedAt); !ok {
+		return nil, api.InvalidData
+	}
+	return a, ""
 }
 
 func (assets) inUse(ctx context.Context, s scope, id string) (bool, error) {
 	return s.q.AssetInUse(ctx, database.AssetInUseParams{UserID: s.userID, ID: id})
 }
 
-func (assets) remove(ctx context.Context, s scope, id string, revision int64) error {
-	return s.q.DeleteAsset(ctx, database.DeleteAssetParams{UserID: s.userID, ID: id, Revision: revision})
+func (assets) remove(ctx context.Context, s scope, current record, revision int64) error {
+	return s.q.DeleteAsset(ctx, database.DeleteAssetParams{UserID: s.userID, ID: current.id, Revision: revision})
 }
 
 type assetPayload struct{ data api.AssetData }
 
-func (a assetPayload) sameContent(data any) bool {
-	mine, theirs := a.data, data.(api.AssetData)
+func (a assetPayload) duplicates(current record) bool {
+	mine, theirs := a.data, current.data.(api.AssetData)
 	mine.CreatedAt, theirs.CreatedAt = time.Time{}, time.Time{}
-	return reflect.DeepEqual(mine, theirs)
+	return !current.deleted && sameJSON(mine, theirs)
 }
 
 func (a assetPayload) check(ctx context.Context, s scope, id string, current *record) (api.MutationResultCode, error) {

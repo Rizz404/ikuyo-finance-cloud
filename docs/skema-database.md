@@ -9,7 +9,7 @@ Skema ini diterapkan lewat migrasi di [`db/migrations`](../db/migrations). Kalau
 - **Nominal:** integer dalam satuan terkecil. Rp15.000 disimpan `15000`; $15,00 disimpan `1500`. Jumlah desimal mengikuti aplikasi: IDR, JPY, dan KRW memakai 0, lainnya 2.
 - **Batas nominal:** 10^15, supaya tetap aman dibaca JavaScript.
 - **Revisi:** `users.revision` naik satu untuk setiap perubahan yang diterima. Nilainya disalin ke baris yang berubah.
-- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dan ikon dikosongkan. Nama aset dan kategori diganti `-` karena kolomnya tidak boleh kosong.
+- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dan ikon dikosongkan. Nama aset, kategori, dan grup otomatis diganti `-` karena kolomnya tidak boleh kosong.
 - **Saldo:** tidak disimpan, selalu dihitung.
 
 ## SQL
@@ -217,6 +217,9 @@ Database tidak bisa menjaga semuanya sendiri:
 - Aset atau kategori yang masih dipakai tidak bisa dihapus.
 - Kategori hanya boleh bertingkat satu, dan jenisnya harus sama dengan induknya.
 - Jenis kategori yang masih dipakai tidak bisa diubah.
+- Jenis transaksi dan item otomatis harus sama dengan jenis kategorinya.
+- Grup otomatis tidak bisa dihapus selama masih punya item yang belum dihapus, termasuk item yang dinonaktifkan (`is_active` false).
+- Item otomatis boleh dihapus walau sudah menghasilkan transaksi.
 - Mata uang aset tidak bisa diubah setelah aset punya transaksi atau item otomatis, termasuk yang sudah dihapus.
 - Transfer ditolak sampai fiturnya dirilis.
 - Batas 50.000 menghitung transaksi yang tidak dihapus.

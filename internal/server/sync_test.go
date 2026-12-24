@@ -272,7 +272,8 @@ func matchesContract(t *testing.T, changes map[string]change) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]string{"asset": "AssetData", "category": "CategoryData"}
+	names := map[string]string{"asset": "AssetData", "category": "CategoryData",
+		"recurring_group": "RecurringGroupData", "recurring_item": "RecurringItemData"}
 	for key, c := range changes {
 		if c.Deleted {
 			if c.Data != nil {
@@ -574,7 +575,7 @@ func TestMixedRequest(t *testing.T) {
 		upsert("asset", newID(), 0, assetData("B")),
 	)
 	want := []string{"applied 1", "invalid_data", "not_supported", "missing_reference", "applied 2",
-		"not_supported", "not_supported", "not_supported", "invalid_data", "applied 3"}
+		"not_supported", "invalid_data", "invalid_data", "invalid_data", "applied 3"}
 	for i, r := range out {
 		got := r.Code
 		if r.Status == "applied" {

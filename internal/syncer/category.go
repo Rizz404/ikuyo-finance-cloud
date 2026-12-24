@@ -3,7 +3,6 @@ package syncer
 import (
 	"context"
 	"errors"
-	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,14 +53,16 @@ func (categories) changes(ctx context.Context, s scope, after int64, limit int32
 	return records, nil
 }
 
-func (categories) decode(data any) (payload, bool) {
+func (categories) decode(_ string, data any) (payload, api.MutationResultCode) {
 	var c categoryPayload
 	if !decodeData("CategoryData", data, &c.data) {
-		return nil, false
+		return nil, api.InvalidData
 	}
 	var ok bool
-	c.data.CreatedAt, ok = instant(c.data.CreatedAt)
-	return c, ok
+	if c.data.CreatedAt, ok = instant(c.data.CreatedAt); !ok {
+		return nil, api.InvalidData
+	}
+	return c, ""
 }
 
 func (categories) inUse(ctx context.Context, s scope, id string) (bool, error) {
@@ -72,16 +73,16 @@ func (categories) inUse(ctx context.Context, s scope, id string) (bool, error) {
 	return s.q.CategoryInUse(ctx, database.CategoryInUseParams{UserID: s.userID, ID: id})
 }
 
-func (categories) remove(ctx context.Context, s scope, id string, revision int64) error {
-	return s.q.DeleteCategory(ctx, database.DeleteCategoryParams{UserID: s.userID, ID: id, Revision: revision})
+func (categories) remove(ctx context.Context, s scope, current record, revision int64) error {
+	return s.q.DeleteCategory(ctx, database.DeleteCategoryParams{UserID: s.userID, ID: current.id, Revision: revision})
 }
 
 type categoryPayload struct{ data api.CategoryData }
 
-func (c categoryPayload) sameContent(data any) bool {
-	mine, theirs := c.data, data.(api.CategoryData)
+func (c categoryPayload) duplicates(current record) bool {
+	mine, theirs := c.data, current.data.(api.CategoryData)
 	mine.CreatedAt, theirs.CreatedAt = time.Time{}, time.Time{}
-	return reflect.DeepEqual(mine, theirs)
+	return !current.deleted && sameJSON(mine, theirs)
 }
 
 func (c categoryPayload) check(ctx context.Context, s scope, id string, current *record) (api.MutationResultCode, error) {

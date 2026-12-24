@@ -104,9 +104,11 @@ func apply(ctx context.Context, s scope, m Mutation, revision *int64) (api.Mutat
 	}
 	var data payload
 	if m.Operation == api.Upsert {
-		if data, ok = kind.decode(m.data); !ok {
-			return rejected(api.InvalidData)
+		decoded, code := kind.decode(m.EntityID, m.data)
+		if code != "" {
+			return rejected(code)
 		}
+		data = decoded
 	} else if m.hasData {
 		return rejected(api.InvalidData)
 	}
@@ -124,8 +126,7 @@ func apply(ctx context.Context, s scope, m Mutation, revision *int64) (api.Mutat
 		// Baris tidak pernah dihapus permanen, jadi revisi ini tidak mungkin benar.
 		return rejected(api.InvalidData)
 	case current != nil && m.BaseRevision != current.revision:
-		same := current.deleted && data == nil ||
-			!current.deleted && data != nil && data.sameContent(current.data)
+		same := data == nil && current.deleted || data != nil && data.duplicates(*current)
 		if m.BaseRevision == 0 && same {
 			return answer(api.AlreadyExists, *current)
 		}
@@ -154,7 +155,7 @@ func apply(ctx context.Context, s scope, m Mutation, revision *int64) (api.Mutat
 				return rejected(api.InUse)
 			}
 		}
-		if err := kind.remove(ctx, s, m.EntityID, next); err != nil {
+		if err := kind.remove(ctx, s, *current, next); err != nil {
 			return result, err
 		}
 	}

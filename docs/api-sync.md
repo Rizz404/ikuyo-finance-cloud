@@ -133,7 +133,12 @@ Kesalahan pada satu perubahan hanya menolak perubahan itu:
 | Kasus | `code` |
 |---|---|
 | `data` tidak sesuai skema, atau `delete` membawa `data` | `invalid_data` |
-| Entity belum didukung (saat ini semua selain `asset` dan `category`) | `not_supported` |
+| Entity belum didukung (saat ini `transaction` dan `budget`) | `not_supported` |
+| Tanggal atau jam tidak nyata, atau `end_on` sebelum `start_on` | `invalid_data` |
+| Menghapus grup otomatis yang masih punya item | `in_use` |
+| Item menunjuk grup, aset, atau kategori yang tidak ada | `missing_reference` |
+| Item menunjuk grup, aset, atau kategori yang sudah dihapus | `deleted_reference` |
+| Jenis item berbeda dengan jenis kategorinya | `invalid_data` |
 | Induk kategori tidak ada | `missing_reference` |
 | Induk kategori sudah dihapus | `deleted_reference` |
 | Induk adalah dirinya sendiri, sudah menjadi anak, atau berbeda jenis | `invalid_data` |
