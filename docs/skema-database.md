@@ -218,6 +218,7 @@ Database tidak bisa menjaga semuanya sendiri:
 - Kategori hanya boleh bertingkat satu, dan jenisnya harus sama dengan induknya.
 - Jenis kategori yang masih dipakai tidak bisa diubah.
 - Jenis transaksi dan item otomatis harus sama dengan jenis kategorinya.
+- Anggaran hanya boleh menunjuk kategori pengeluaran.
 - Grup otomatis tidak bisa dihapus selama masih punya item yang belum dihapus, termasuk item yang dinonaktifkan (`is_active` false).
 - Item otomatis boleh dihapus walau sudah menghasilkan transaksi.
 - Mata uang aset tidak bisa diubah setelah aset punya transaksi atau item otomatis, termasuk yang sudah dihapus.
@@ -233,7 +234,8 @@ Database tidak bisa menjaga semuanya sendiri:
 4. Hitung `saldo awal = saldo sekarang - pengaruh semua transaksi`.
 5. Ubah transaksi lama tanpa tanggal agar memakai `createdAt`.
 6. Salin isi transaksi template ke item transaksi otomatis.
-7. Cocokkan saldo tiap aset sebelum dan sesudah migrasi. Kalau berbeda, batalkan semuanya.
+7. Ubah semua ID menjadi huruf besar, termasuk yang dipakai untuk menunjuk data lain. Aplikasi lama membuat ID berhuruf kecil, sedangkan server hanya menerima huruf besar. ID baru juga harus huruf besar.
+8. Cocokkan saldo tiap aset sebelum dan sesudah migrasi. Kalau berbeda, batalkan semuanya.
 
 Nominal lama yang nol atau negatif tidak memenuhi aturan baru. Migrasi harus mendeteksinya dan menampilkannya, bukan menghapusnya diam-diam.
 

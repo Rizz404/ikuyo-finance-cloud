@@ -90,8 +90,8 @@ func (b budgetPayload) duplicates(current record) bool {
 }
 
 func (b budgetPayload) check(ctx context.Context, s scope, _ string, _ *record) (api.MutationResultCode, error) {
-	category, err := s.q.GetCategory(ctx, database.GetCategoryParams{UserID: s.userID, ID: b.data.CategoryId})
-	return reference(category.DeletedAt.Valid, err)
+	// Anggaran membatasi pengeluaran, jadi kategorinya harus berjenis expense.
+	return s.categoryRef(ctx, &b.data.CategoryId, string(api.EntryKindExpense))
 }
 
 func (b budgetPayload) save(ctx context.Context, s scope, id string, revision int64) error {

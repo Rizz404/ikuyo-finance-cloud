@@ -31,6 +31,8 @@ func TestBudgetRules(t *testing.T) {
 	reject(with(data, "currency", "XXX"), "invalid_data")
 	reject(with(data, "period", "daily"), "invalid_data")
 	reject(with(data, "category_id", newID()), "missing_reference")
+	income := s.newCategory("income")
+	reject(with(data, "category_id", income), "invalid_data")
 
 	id := newID()
 	full := with(with(custom, "start_on", "2026-12-01"), "end_on", "2026-12-01")
@@ -39,6 +41,9 @@ func TestBudgetRules(t *testing.T) {
 	if got["start_on"] != "2026-12-01" || got["end_on"] != "2026-12-01" || got["period"] != "custom" {
 		t.Fatalf("data = %v", got)
 	}
+
+	// Anggaran yang sudah ada juga tidak bisa dipindah ke kategori pemasukan.
+	s.reject(upsert("budget", id, rev, with(full, "category_id", income)), "invalid_data")
 
 	// Anggaran aktif menahan kategorinya.
 	categoryRev := s.revisionOf("category", category)

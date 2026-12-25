@@ -137,6 +137,7 @@ Kesalahan pada satu perubahan hanya menolak perubahan itu:
 | Anggaran `custom` tanpa `start_on` atau `end_on` | `invalid_data` |
 | Anggaran menunjuk kategori yang tidak ada | `missing_reference` |
 | Anggaran menunjuk kategori yang sudah dihapus | `deleted_reference` |
+| Anggaran menunjuk kategori pemasukan | `invalid_data` |
 | Transaksi: `to_asset_id` atau `to_amount_minor` terisi, atau hanya salah satu dari `recurring_item_id` dan `scheduled_for` | `invalid_data` |
 | Transaksi otomatis dengan ID yang tidak sesuai rumus, atau `recurring_item_id` atau `scheduled_for` diubah | `invalid_data` |
 | Transaksi menunjuk aset, kategori, atau item yang tidak ada | `missing_reference` |
