@@ -58,6 +58,12 @@ Dikerjakan di repo `ikuyo_finance`, setelah `main` lokal diperbarui ke v1.1.1.
 - Rate limit, hapus akun, ekspor data, dan kebijakan privasi.
 - SMTP, Google OAuth, dan paket Supabase untuk produksi.
 
+Syarat rilis dari tahap 3:
+
+- Pembersihan `applied_mutations` yang lebih tua dari 90 hari. Saat ini belum ada, jadi tabelnya terus tumbuh.
+- Pembatasan `push` serentak per pengguna. Tiap `push` memegang satu koneksi database selama menunggu kunci, sehingga satu pengguna bisa menghabiskan semuanya.
+- Penggantian `sync_epoch` masuk ke prosedur pemulihan backup.
+
 **Selesai kalau:** pemulihan backup berhasil diuji dan semua alur akun sudah dicoba di luar lingkungan lokal.
 
 ## Risiko terbesar

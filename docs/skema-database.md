@@ -1,6 +1,6 @@
 # Skema database
 
-Rancangan untuk direview, belum menjadi file migrasi.
+Skema ini diterapkan lewat migrasi di [`db/migrations`](../db/migrations). Kalau dokumen dan migrasi berbeda, migrasi yang berlaku.
 
 ## Aturan utama
 
@@ -9,7 +9,7 @@ Rancangan untuk direview, belum menjadi file migrasi.
 - **Nominal:** integer dalam satuan terkecil. Rp15.000 disimpan `15000`; $15,00 disimpan `1500`. Jumlah desimal mengikuti aplikasi: IDR, JPY, dan KRW memakai 0, lainnya 2.
 - **Batas nominal:** 10^15, supaya tetap aman dibaca JavaScript.
 - **Revisi:** `users.revision` naik satu untuk setiap perubahan yang diterima. Nilainya disalin ke baris yang berubah.
-- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dikosongkan.
+- **Hapus:** `deleted_at` diisi, barisnya tetap ada agar perangkat lain tahu. Teks bebas seperti deskripsi dan ikon dikosongkan. Nama aset, kategori, dan grup otomatis diganti `-` karena kolomnya tidak boleh kosong.
 - **Saldo:** tidak disimpan, selalu dihitung.
 
 ## SQL
@@ -188,6 +188,13 @@ CREATE INDEX transactions_to_asset_idx
   ON transactions (user_id, to_asset_id) WHERE to_asset_id IS NOT NULL;
 CREATE INDEX transactions_category_idx ON transactions (user_id, category_id);
 CREATE INDEX applied_mutations_age_idx ON applied_mutations (applied_at);
+
+-- Satu baris. Diganti setiap kali database dipulihkan dari backup.
+CREATE TABLE sync_epoch (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  id        uuid NOT NULL DEFAULT gen_random_uuid()
+);
+INSERT INTO sync_epoch DEFAULT VALUES;
 ```
 
 ## Menghitung saldo
@@ -209,9 +216,15 @@ Database tidak bisa menjaga semuanya sendiri:
 - Data baru tidak boleh menunjuk ke data yang sudah dihapus.
 - Aset atau kategori yang masih dipakai tidak bisa dihapus.
 - Kategori hanya boleh bertingkat satu, dan jenisnya harus sama dengan induknya.
-- Mata uang aset tidak bisa diubah setelah aset punya transaksi.
+- Jenis kategori yang masih dipakai tidak bisa diubah.
+- Jenis transaksi dan item otomatis harus sama dengan jenis kategorinya.
+- Anggaran hanya boleh menunjuk kategori pengeluaran.
+- Grup otomatis tidak bisa dihapus selama masih punya item yang belum dihapus, termasuk item yang dinonaktifkan (`is_active` false).
+- Item otomatis boleh dihapus walau sudah menghasilkan transaksi.
+- Mata uang aset tidak bisa diubah setelah aset punya transaksi atau item otomatis, termasuk yang sudah dihapus.
 - Transfer ditolak sampai fiturnya dirilis.
-- Batas 50.000 menghitung transaksi yang tidak dihapus.
+- Batas 50.000 menghitung transaksi yang tidak dihapus, dan hanya menolak transaksi baru atau yang dipulihkan.
+- ID transaksi otomatis harus sesuai [rumus hash](api-sync.md#rumus-id-transaksi-otomatis), dan `recurring_item_id` serta `scheduled_for` tidak bisa diubah.
 
 ## Migrasi data aplikasi lama
 
@@ -221,7 +234,8 @@ Database tidak bisa menjaga semuanya sendiri:
 4. Hitung `saldo awal = saldo sekarang - pengaruh semua transaksi`.
 5. Ubah transaksi lama tanpa tanggal agar memakai `createdAt`.
 6. Salin isi transaksi template ke item transaksi otomatis.
-7. Cocokkan saldo tiap aset sebelum dan sesudah migrasi. Kalau berbeda, batalkan semuanya.
+7. Ubah semua ID menjadi huruf besar, termasuk yang dipakai untuk menunjuk data lain. Aplikasi lama membuat ID berhuruf kecil, sedangkan server hanya menerima huruf besar. ID baru juga harus huruf besar.
+8. Cocokkan saldo tiap aset sebelum dan sesudah migrasi. Kalau berbeda, batalkan semuanya.
 
 Nominal lama yang nol atau negatif tidak memenuhi aturan baru. Migrasi harus mendeteksinya dan menampilkannya, bukan menghapusnya diam-diam.
 
